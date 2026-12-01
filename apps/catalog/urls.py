@@ -21,3 +21,9 @@ urlpatterns += [
 
 from . import inventory_views
 urlpatterns += [path("vendedor/inventario/", inventory_views.vendedor_inventario, name="vendedor_inventario")]
+
+from . import favorites_views
+urlpatterns += [
+    path("favoritos/", favorites_views.favorites, name="favoritos"),
+    path("favoritos/producto/<int:pk>/", favorites_views.update_watch, name="seguimiento_actualizar"),
+]

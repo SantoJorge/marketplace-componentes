@@ -503,6 +503,13 @@
         }
 </style>
 
+<style>
+    #mc-catalogo .tarjeta{position:relative}
+    #mc-catalogo .hz-favorite-card{position:absolute;z-index:2;top:14px;right:14px;margin:0}
+    #mc-catalogo .hz-favorite-card button{width:40px;height:40px;border-radius:50%;border:1px solid #75445c;background:#24151e;color:#ffad79;font-size:24px;line-height:1;cursor:pointer;box-shadow:0 4px 14px #0006}
+    #mc-catalogo .hz-favorite-card button:hover{background:#8c0d24;color:#fff}
+</style>
+
 
 <!-- ==========================================
      CATALOGO PUBLICO
@@ -551,6 +558,16 @@
                        class="limpiar">
                         Limpiar
                     </a>
+
+                    {% if current_role == 'COMPRADOR' and request.user != producto.seller %}
+                    <form class="hz-favorite-card" method="post" action="{% url 'catalog:seguimiento_actualizar' producto.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="option" value="favorite">
+                        <input type="hidden" name="enabled" value="{% if producto.pk in favorite_product_ids %}0{% else %}1{% endif %}">
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button type="submit" aria-label="{% if producto.pk in favorite_product_ids %}Quitar de{% else %}Agregar a{% endif %} favoritos" aria-pressed="{% if producto.pk in favorite_product_ids %}true{% else %}false{% endif %}">{% if producto.pk in favorite_product_ids %}♥{% else %}♡{% endif %}</button>
+                    </form>
+                    {% endif %}
 
                 </div>
 

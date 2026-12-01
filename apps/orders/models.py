@@ -290,6 +290,8 @@ class Notification(models.Model):
         ("OFERTA_RESPUESTA", "Respuesta de oferta"),
         ("CANCELACION", "Cancelación"),
         ("DISPUTA", "Disputa"),
+        ("PRECIO_BAJO", "Bajó el precio"),
+        ("STOCK_REPUESTO", "Producto repuesto"),
     ]
 
     recipient = models.ForeignKey(
@@ -317,6 +319,14 @@ class Notification(models.Model):
 
     offer = models.ForeignKey(
         "orders.Offer",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="notifications",
+    )
+
+    product = models.ForeignKey(
+        "catalog.Product",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
