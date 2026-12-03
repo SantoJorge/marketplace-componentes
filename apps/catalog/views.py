@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.paginator import Paginator
-from django.db.models import Count, F, Q, Sum
+from django.db.models import Avg, Count, F, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
@@ -463,6 +463,12 @@ def seller_dashboard(request):
         units=Sum("stock"),
     )
 
+    from apps.orders.models import ProductReview
+    reputation = ProductReview.objects.filter(
+        order_line__seller=request.user,
+        order_line__order__status="COMPLETADA",
+    ).aggregate(average=Avg("rating"), total=Count("pk"))
+
     # Ventas reales del vendedor.
     # Los pedidos cancelados no cuentan.
     lines = PurchaseLine.objects.filter(
@@ -498,6 +504,8 @@ def seller_dashboard(request):
         rejected=product_stats["rejected"] or 0,
         inactive=product_stats["inactive"] or 0,
         units=product_stats["units"] or 0,
+        seller_review_average=reputation["average"],
+        seller_review_count=reputation["total"],
 
         sold_units=sales_stats["sold_units"] or 0,
         revenue=sales_stats["revenue"] or Decimal("0.00"),
@@ -698,6 +706,11 @@ def product_detail(request, pk):
         total=Count("pk"),
     )
 
+    reputacion_vendedor = ProductReview.objects.filter(
+        order_line__seller_id=product.seller_id,
+        order_line__order__status="COMPLETADA",
+    ).aggregate(promedio=Avg("rating"), total=Count("pk"))
+
     return screen(
         request,
         "catalog/producto.html",
@@ -710,4 +723,6 @@ def product_detail(request, pk):
         product_reviews=reviews,
         product_review_average=resumen["promedio"],
         product_review_count=resumen["total"],
+        seller_review_average=reputacion_vendedor["promedio"],
+        seller_review_count=reputacion_vendedor["total"],
     )

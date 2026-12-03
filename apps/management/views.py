@@ -632,6 +632,10 @@ def admin_orders(request):
         .order_by("-created_at")
     )
 
+    status_filter = request.GET.get("status", "").strip()
+    if status_filter in dict(PurchaseOrder.STATUSES):
+        queryset = queryset.filter(status=status_filter)
+
     orders = list(queryset[:150])
 
     for order in orders:

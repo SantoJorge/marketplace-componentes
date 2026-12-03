@@ -517,6 +517,17 @@
     #mc-pd .pd-watch-actions form{margin:0}
     #mc-pd .pd-watch-actions button{padding:10px 13px;border-radius:10px;border:1px solid #75445c;background:#2b1b29;color:#f9f4f7;cursor:pointer}
     #mc-pd .pd-watch-actions button:hover{border-color:#f26716;color:#ffad79}
+    #mc-pd .pd-seller-reputation{margin-top:7px;color:#cbb5c7;font-size:12px}
+    #mc-pd .pd-seller-reputation strong{color:#ffad79}
+    #mc-pd .pd-seller-reputation{line-height:1.55}
+    .cr18-report{max-width:1300px;margin:0 auto 48px;padding:0 24px;color:#cbb5c7}
+    .cr18-report summary{display:inline-block;color:#ffad79;text-decoration:underline;cursor:pointer}
+    .cr18-report p{margin:12px 0}
+    .cr18-report form{display:grid;gap:10px;max-width:560px;margin-top:14px}
+    .cr18-report label{color:#f9f4f7;font-weight:600}
+    .cr18-report select,.cr18-report textarea{width:100%;padding:11px;border:1px solid #75445c;border-radius:9px;background:#24151e;color:#f9f4f7;font:inherit}
+    .cr18-report textarea{min-height:110px;resize:vertical}
+    .cr18-report button{justify-self:start;padding:10px 14px;border:1px solid #8c0d24;border-radius:9px;background:#8c0d24;color:#fff;font:inherit}
 </style>
 
 
@@ -680,6 +691,15 @@
                             · Miembro desde
                             {{ product.seller.date_joined|date:"d M Y" }}
 
+                        </div>
+
+                        <div class="pd-seller-reputation">
+                            {% if seller_review_count %}
+                            <strong>★ {{ seller_review_average|floatformat:1 }}/5</strong>
+                            <span>· {{ seller_review_count }} valoración{% if seller_review_count != 1 %}es{% endif %} verificada{% if seller_review_count != 1 %}s{% endif %} del vendedor</span>
+                            {% else %}
+                            <span>Vendedor nuevo · aún sin valoraciones verificadas</span>
+                            {% endif %}
                         </div>
 
                     </div>
@@ -1250,4 +1270,24 @@
 
 </section>
 <!-- FIN CR-15 -->
+{% if current_role == 'COMPRADOR' and request.user != product.seller %}
+<details class="cr18-report">
+    <summary>Reportar esta publicación</summary>
+    <p>El reporte se envía en privado al equipo de revisión. Comparte solo información relacionada con esta publicación.</p>
+    <form method="post" action="{% url 'orders:producto_reportar' product.pk %}">
+        {% csrf_token %}
+        <label for="cr18-reason">Motivo</label>
+        <select id="cr18-reason" name="reason" required>
+            <option value="">Selecciona un motivo</option>
+            <option value="DATOS_INCORRECTOS">Información incorrecta</option>
+            <option value="PRODUCTO_NO_AUTENTICO">Posible producto no auténtico</option>
+            <option value="PUBLICACION_INADECUADA">Publicación inadecuada</option>
+            <option value="OTRO">Otro motivo</option>
+        </select>
+        <label for="cr18-details">Cuéntanos qué observaste</label>
+        <textarea id="cr18-details" name="details" maxlength="1000" required></textarea>
+        <button type="submit">Enviar reporte privado</button>
+    </form>
+</details>
+{% endif %}
 {% endblock %}
