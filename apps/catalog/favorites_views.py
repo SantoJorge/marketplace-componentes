@@ -44,13 +44,29 @@ def update_watch(request, pk):
         messages.error(request, "No se pudo actualizar esta opción.")
         return _return_to(request, product)
 
-    watch, _ = ProductWatch.objects.get_or_create(
-        user=request.user,
-        product=product,
-        defaults={"last_public_price": product.price, "last_public_stock": product.stock},
-    )
     field = fields[option]
-    setattr(watch, field, request.POST.get("enabled") == "1")
+    enabled = request.POST.get("enabled") == "1"
+
+    if enabled:
+        # The database constraint rejects an all-false ProductWatch row. Seed
+        # the requested preference when creating the row, then update existing
+        # rows normally.
+        watch, _ = ProductWatch.objects.get_or_create(
+            user=request.user,
+            product=product,
+            defaults={
+                "last_public_price": product.price,
+                "last_public_stock": product.stock,
+                field: True,
+            },
+        )
+    else:
+        watch = ProductWatch.objects.filter(user=request.user, product=product).first()
+        if watch is None:
+            messages.success(request, "Tus preferencias se actualizaron.")
+            return _return_to(request, product)
+
+    setattr(watch, field, enabled)
     if not any((watch.is_favorite, watch.notify_price_drop, watch.notify_restock)):
         watch.delete()
     else:

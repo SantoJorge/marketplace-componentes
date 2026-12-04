@@ -5,6 +5,7 @@ from django.views.decorators.http import require_POST
 
 from apps.accounts.permissions import allowed, screen
 from apps.catalog.models import Product
+from apps.management.audit import record_admin_action
 from apps.orders.models import MarketplaceReport, PurchaseOrder
 from apps.orders.services import OrderStateError, transition_order
 
@@ -81,18 +82,33 @@ def admin_report_action(request, pk):
     elif len(note) > 1000:
         messages.error(request, "La nota no puede superar 1000 caracteres.")
     else:
+        previous_status = report.status
         report.status = action
         report.reviewed_by = request.user
         report.staff_note = note
         report.save(update_fields=("status", "reviewed_by", "staff_note", "updated_at"))
+        record_admin_action(
+            request,
+            action="REPORT_REVIEW",
+            object_type="reporte",
+            object_id=report.pk,
+            object_label=f"Reporte #{report.pk}",
+            summary="Reporte actualizado",
+            before={"estado": previous_status},
+            after={"estado": report.status},
+        )
         messages.success(request, "Reporte actualizado.")
     return redirect("management:reportes")
 
 
+@transaction.atomic
 @allowed("ADMINISTRADOR")
 @require_POST
 def admin_dispute_action(request, pk):
-    order = get_object_or_404(PurchaseOrder, pk=pk, status="EN_DISPUTA")
+    order = get_object_or_404(
+        PurchaseOrder.objects.select_for_update(), pk=pk, status="EN_DISPUTA"
+    )
+    previous_status = order.status
     target = request.POST.get("status", "").strip()
     reason = request.POST.get("reason", "").strip()
     if target not in ("PAGADA", "COMPLETADA", "CANCELADA") or not reason or len(reason) > 2000:
@@ -103,5 +119,15 @@ def admin_dispute_action(request, pk):
         except OrderStateError as error:
             messages.error(request, str(error))
         else:
+            record_admin_action(
+                request,
+                action="DISPUTE_RESOLUTION",
+                object_type="pedido",
+                object_id=order.pk,
+                object_label=f"Pedido #{order.pk}",
+                summary="Disputa resuelta",
+                before={"estado": previous_status},
+                after={"estado": target},
+            )
             messages.success(request, f"Disputa del pedido #{order.pk} resuelta.")
     return redirect("management:reportes")

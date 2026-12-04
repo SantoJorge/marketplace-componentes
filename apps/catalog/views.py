@@ -314,6 +314,19 @@ def catalogo(request):
         productos, 12
     ).get_page(request.GET.get("page"))
 
+    favorite_product_ids = set()
+    if request.user.is_authenticated and role(request.user) == "COMPRADOR":
+        # Materialize the current page IDs. A sliced QuerySet inside IN creates
+        # a LIMIT subquery, which MySQL does not support in this form.
+        page_product_ids = [product.pk for product in pagina.object_list]
+        favorite_product_ids = set(
+            ProductWatch.objects.filter(
+                user=request.user,
+                is_favorite=True,
+                product_id__in=page_product_ids,
+            ).values_list("product_id", flat=True)
+        )
+
     # ==========================================
     # 6. OPCIONES REALES DE FILTROS
     # ==========================================
@@ -354,11 +367,7 @@ def catalogo(request):
         "orden": orden,
         "filtros_url": filtros_url,
         "current_role": role(request.user),
-        "favorite_product_ids": set(
-            ProductWatch.objects.filter(
-                user=request.user, is_favorite=True, product_id__in=pagina.object_list.values("pk")
-            ).values_list("product_id", flat=True)
-        ) if request.user.is_authenticated and role(request.user) == "COMPRADOR" else set(),
+        "favorite_product_ids": favorite_product_ids,
     }
 
     return render(

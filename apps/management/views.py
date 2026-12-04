@@ -15,8 +15,10 @@ from django.views.decorators.http import require_POST
 from apps.accounts.models import Profile, SellerProfile, SellerRequest
 from apps.accounts.permissions import role, allowed, screen
 from apps.catalog.models import Category, Product
-from apps.orders.models import Cart, CartItem, PurchaseOrder, PurchaseLine
+from apps.orders.models import Cart, CartItem, MarketplaceReport, PurchaseOrder, PurchaseLine
 from apps.orders.services import transition_order, allowed_order_targets, OrderStateError
+from apps.management.audit import record_admin_action
+from apps.management.models import AuditEvent
 User = get_user_model()
 
 from apps.catalog.forms import CategoryForm
@@ -49,6 +51,13 @@ def admin_dashboard(request):
 
     productos_pendientes = Product.objects.filter(
         approval_status="PENDIENTE"
+    ).count()
+
+    reportes_abiertos = MarketplaceReport.objects.filter(
+        status__in=("PENDIENTE", "EN_REVISION")
+    ).count()
+    disputas_abiertas = PurchaseOrder.objects.filter(
+        status="EN_DISPUTA"
     ).count()
 
     # Órdenes y valor de las no canceladas
@@ -89,8 +98,14 @@ def admin_dashboard(request):
         products=total_productos,
         pending_requests=solicitudes_pendientes,
         pending_products=productos_pendientes,
+        open_reports=reportes_abiertos,
+        open_disputes=disputas_abiertas,
         orders=total_ordenes,
         revenue=ventas_totales,
+        recent_activity=AuditEvent.objects.select_related("actor")[:8],
+        activity_today=AuditEvent.objects.filter(
+            created_at__date=timezone.localdate()
+        ).count(),
 
         # Variable existente conservada
         categories=Category.objects.filter(
@@ -340,6 +355,17 @@ def admin_user_toggle(request, pk):
             profile.active = new_active
             profile.save(update_fields=["active"])
 
+        record_admin_action(
+            request,
+            action="USER_STATUS",
+            object_type="usuario",
+            object_id=target.pk,
+            object_label=f"Usuario #{target.pk}",
+            summary=("Cuenta activada" if new_active else "Cuenta desactivada"),
+            before={"activo": active_now},
+            after={"activo": new_active},
+        )
+
     messages.success(
         request,
         "Usuario activado correctamente."
@@ -378,6 +404,7 @@ def admin_request_action(request,pk):
     if action not in ('approve','reject'): return HttpResponseBadRequest('Acción inválida.')
     with transaction.atomic():
         obj=get_object_or_404(SellerRequest.objects.select_for_update().select_related('user'),pk=pk,status='PENDIENTE')
+        previous_status = obj.status
         if action=='approve':
             if not obj.user.is_active or obj.user.is_superuser:
                 return HttpResponseForbidden('La cuenta no puede recibir rol vendedor.')
@@ -389,6 +416,16 @@ def admin_request_action(request,pk):
             obj.status='RECHAZADA'
         obj.review_note=request.POST.get('note','').strip()[:255]
         obj.reviewed_at=timezone.now(); obj.save(update_fields=['status','review_note','reviewed_at'])
+        record_admin_action(
+            request,
+            action="SELLER_REQUEST",
+            object_type="solicitud_vendedor",
+            object_id=obj.pk,
+            object_label=f"Solicitud #{obj.pk}",
+            summary=("Solicitud de vendedor aprobada" if action == "approve" else "Solicitud de vendedor rechazada"),
+            before={"estado": previous_status},
+            after={"estado": obj.status},
+        )
     messages.success(request,'Solicitud revisada.')
     return redirect('management:solicitudes')
 
@@ -453,6 +490,8 @@ def admin_product_action(request, pk):
             pk=pk,
         )
 
+        previous_status = product.approval_status
+        previous_active = product.active
         product.approval_status = action
 
         if action == "APROBADO":
@@ -473,6 +512,21 @@ def admin_product_action(request, pk):
                     "updated_at",
                 ]
             )
+
+        record_admin_action(
+            request,
+            action="PRODUCT_REVIEW",
+            object_type="producto",
+            object_id=product.pk,
+            object_label=f"Producto #{product.pk}",
+            summary={
+                "APROBADO": "Producto aprobado",
+                "RECHAZADO": "Producto rechazado",
+                "PENDIENTE": "Producto devuelto a revisión",
+            }[action],
+            before={"estado": previous_status, "visible": previous_active},
+            after={"estado": product.approval_status, "visible": product.active},
+        )
 
     mensajes = {
         "APROBADO": "Producto aprobado correctamente.",
@@ -506,7 +560,18 @@ def admin_product_delete(request, pk):
             )
 
             nombre = product.name
+            product_id = product.pk
             product.delete()
+            record_admin_action(
+                request,
+                action="PRODUCT_DELETE",
+                object_type="producto",
+                object_id=product_id,
+                object_label=f"Producto #{product_id}",
+                summary="Publicación eliminada",
+                before={"nombre": nombre},
+                after={"eliminado": True},
+            )
 
     except (ProtectedError, RestrictedError):
         messages.error(
@@ -572,7 +637,22 @@ def admin_category_edit(request, pk=None):
                 "Ya existe una categoría con ese nombre.",
             )
         else:
-            form.save()
+            before = (
+                {"nombre": obj.name, "icono": obj.icon, "activo": obj.active}
+                if obj else None
+            )
+            with transaction.atomic():
+                category = form.save()
+                record_admin_action(
+                    request,
+                    action="CATEGORY_UPDATE" if obj else "CATEGORY_CREATE",
+                    object_type="categoria",
+                    object_id=category.pk,
+                    object_label=category.name,
+                    summary=("Categoría actualizada" if obj else "Categoría creada"),
+                    before=before,
+                    after={"nombre": category.name, "icono": category.icon, "activo": category.active},
+                )
 
             messages.success(
                 request,
@@ -609,6 +689,16 @@ def admin_category_toggle(request, pk):
 
         nombre = category.name
         activa = category.active
+        record_admin_action(
+            request,
+            action="CATEGORY_STATUS",
+            object_type="categoria",
+            object_id=category.pk,
+            object_label=nombre,
+            summary=("Categoría activada" if activa else "Categoría desactivada"),
+            before={"activo": not activa},
+            after={"activo": activa},
+        )
 
     messages.success(
         request,
@@ -622,12 +712,20 @@ def admin_category_toggle(request, pk):
 
 @allowed("ADMINISTRADOR")
 def admin_orders(request):
-    from django.db.models import Sum
+    from django.db.models import Prefetch, Sum
+    from apps.orders.models import PaymentReceipt
 
     queryset = (
         PurchaseOrder.objects
         .select_related("buyer")
-        .prefetch_related("lines")
+        .prefetch_related(
+            "lines",
+            Prefetch(
+                "receipts",
+                queryset=PaymentReceipt.objects.select_related("uploaded_by").order_by("-uploaded_at", "-pk"),
+                to_attr="admin_receipts",
+            ),
+        )
         .annotate(total_articulos=Sum("lines__quantity"))
         .order_by("-created_at")
     )
@@ -640,6 +738,14 @@ def admin_orders(request):
 
     for order in orders:
         lines = list(order.lines.all())
+        order.latest_receipt = order.admin_receipts[0] if order.admin_receipts else None
+        if order.latest_receipt is None:
+            order.payment_summary = "Sin comprobante"
+        elif order.latest_receipt.status == "PENDIENTE" and order.status == "PAGO_EN_REVISION":
+            order.payment_summary = "Pendiente de revisión"
+        else:
+            order.payment_summary = order.latest_receipt.get_status_display()
+
         order.available_transitions = allowed_order_targets(order, request.user)
 
         order.puede_cancelar = all(
@@ -666,9 +772,24 @@ def admin_orders(request):
 @require_POST
 @allowed("ADMINISTRADOR")
 def admin_pedido_estado(request, pk):
-    pedido = get_object_or_404(PurchaseOrder, pk=pk)
+    target_status = request.POST.get("status", "").strip()
     try:
-        transition_order(pedido.pk, request.POST.get("status", "").strip(), request.user, request.POST.get("reason", "").strip())
+        with transaction.atomic():
+            pedido = get_object_or_404(
+                PurchaseOrder.objects.select_for_update(), pk=pk
+            )
+            previous_status = pedido.status
+            transition_order(pedido.pk, target_status, request.user, request.POST.get("reason", "").strip())
+            record_admin_action(
+                request,
+                action="ORDER_STATUS",
+                object_type="pedido",
+                object_id=pedido.pk,
+                object_label=f"Pedido #{pedido.pk}",
+                summary="Estado del pedido actualizado",
+                before={"estado": previous_status},
+                after={"estado": target_status},
+            )
     except OrderStateError as error:
         messages.error(request, str(error))
     else:

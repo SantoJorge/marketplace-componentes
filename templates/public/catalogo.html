@@ -559,16 +559,6 @@
                         Limpiar
                     </a>
 
-                    {% if current_role == 'COMPRADOR' and request.user != producto.seller %}
-                    <form class="hz-favorite-card" method="post" action="{% url 'catalog:seguimiento_actualizar' producto.pk %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="option" value="favorite">
-                        <input type="hidden" name="enabled" value="{% if producto.pk in favorite_product_ids %}0{% else %}1{% endif %}">
-                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                        <button type="submit" aria-label="{% if producto.pk in favorite_product_ids %}Quitar de{% else %}Agregar a{% endif %} favoritos" aria-pressed="{% if producto.pk in favorite_product_ids %}true{% else %}false{% endif %}">{% if producto.pk in favorite_product_ids %}♥{% else %}♡{% endif %}</button>
-                    </form>
-                    {% endif %}
-
                 </div>
 
                 <!-- CATEGORIAS -->
@@ -866,6 +856,16 @@
                 {% for producto in productos %}
 
                 <article class="tarjeta">
+
+                    {% if current_role == 'COMPRADOR' and request.user != producto.seller %}
+                    <form class="hz-favorite-card" method="post" action="{% url 'catalog:seguimiento_actualizar' producto.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="option" value="favorite">
+                        <input type="hidden" name="enabled" value="{% if producto.pk in favorite_product_ids %}0{% else %}1{% endif %}">
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button type="submit" aria-label="{% if producto.pk in favorite_product_ids %}Quitar de{% else %}Agregar a{% endif %} favoritos" aria-pressed="{% if producto.pk in favorite_product_ids %}true{% else %}false{% endif %}">{% if producto.pk in favorite_product_ids %}♥{% else %}♡{% endif %}</button>
+                    </form>
+                    {% endif %}
 
                     <!-- IMAGEN -->
 

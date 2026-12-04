@@ -95,7 +95,7 @@ class CartItem(models.Model):
 
 from django.conf import settings
 
-# Pedidos vinculados al comprador, al vendedor y al catÃ¡logo existentes.
+# Pedidos vinculados al comprador, al vendedor y al catálogo existentes.
 class PurchaseOrder(models.Model):
     STATUSES = [('PENDIENTE_PAGO', 'Pendiente de pago'), ('PAGO_EN_REVISION', 'Pago en revision'), ('PAGADA', 'Pagada'), ('EN_PREPARACION', 'En preparacion'), ('LISTA_ENTREGA', 'Lista para entrega'), ('ENTREGADA', 'Entregada'), ('EN_DISPUTA', 'En disputa'), ('COMPLETADA', 'Completada'), ('CANCELADA', 'Cancelada')] + [('PENDIENTE', 'Pendiente legado'), ('EN_PROCESO', 'En proceso legado'), ('COMPLETADO', 'Completado legado'), ('CANCELADO', 'Cancelado legado')]
     buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='market_orders')
