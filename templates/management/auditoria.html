@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Historial y auditoría | Marketplace Componentes{% endblock %}
+{% block content %}
+<style>
+    .cr20-audit{max-width:1240px;margin:0 auto;padding:16px 18px 52px;color:#f9f4f7}
+    .cr20-audit h1{margin:0;font-size:30px}.cr20-audit .intro{margin:8px 0 22px;color:#cbb5c7}
+    .cr20-audit .summary{display:flex;align-items:center;gap:10px;margin-bottom:16px;color:#cbb5c7;font-size:13px}
+    .cr20-audit .summary strong{color:#ffad79;font-size:20px}
+    .cr20-filters{display:grid;grid-template-columns:minmax(180px,1fr) minmax(210px,1.3fr) auto auto;gap:10px;align-items:center;padding:14px;margin-bottom:16px;border:1px solid #503148;border-radius:12px;background:#24151e}
+    .cr20-filters input,.cr20-filters select{min-height:42px;padding:9px 11px;border:1px solid #75445c;border-radius:9px;background:#1e121b;color:#f9f4f7;font:inherit}
+    .cr20-filters button,.cr20-filters a{display:inline-flex;min-height:40px;align-items:center;justify-content:center;padding:8px 13px;border:1px solid #8c0d24;border-radius:9px;background:#8c0d24;color:#fff;font:inherit;font-size:13px;text-decoration:none;cursor:pointer}
+    .cr20-filters a{border-color:#75445c;background:#3e2259}
+    .cr20-events{display:grid;gap:10px}
+    .cr20-event{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:13px;align-items:start;padding:16px;border:1px solid #503148;border-radius:12px;background:linear-gradient(100deg,rgba(64,34,56,.48),rgba(35,23,35,.28))}
+    .cr20-icon{display:grid;width:38px;height:38px;place-items:center;border:1px solid rgba(242,103,22,.28);border-radius:11px;background:rgba(242,103,22,.13);color:#ffad79;font-size:17px}
+    .cr20-event h2{margin:0;color:#f9f4f7;font-size:15px}.cr20-event p{margin:5px 0 0;color:#cbb5c7;font-size:12px;line-height:1.5}
+    .cr20-event time{color:#cbb5c7;font-size:12px;white-space:nowrap}
+    .cr20-badge{display:inline-flex;margin-top:8px;padding:4px 8px;border:1px solid #75445c;border-radius:999px;background:#3e2259;color:#f9f4f7;font-size:11px}
+    .cr20-state{margin-top:8px;color:#cbb5c7;font-size:12px}.cr20-state b{color:#ffad79;font-weight:700}
+    .cr20-empty{padding:28px;text-align:center;border:1px dashed #75445c;border-radius:12px;color:#cbb5c7}
+    .cr20-pages{display:flex;justify-content:center;align-items:center;gap:12px;margin-top:18px;color:#cbb5c7;font-size:13px}
+    .cr20-pages a{color:#ffad79;text-decoration:none}
+    @media(max-width:760px){.cr20-filters{grid-template-columns:1fr 1fr}.cr20-event{grid-template-columns:38px minmax(0,1fr)}.cr20-event time{grid-column:2}.cr20-audit{padding:12px 10px 36px}}
+    @media(max-width:480px){.cr20-filters{grid-template-columns:1fr}.cr20-audit h1{font-size:25px}}
+</style>
+<main class="cr20-audit">
+    <p class="intro"><a href="{% url 'management:dashboard' %}" style="color:#ffad79;text-decoration:none">Administración</a> / Historial</p>
+    <h1>Historial y auditoría</h1>
+    <p class="intro">Consulta quién realizó cada cambio administrativo y cómo quedaron los estados.</p>
+
+    <div class="summary"><strong>{{ total_events }}</strong> registro{{ total_events|pluralize:"s" }} encontrado{{ total_events|pluralize:"s" }}</div>
+    <form class="cr20-filters" method="get">
+        <select name="action" aria-label="Filtrar por tipo de acción">
+            <option value="">Todas las acciones</option>
+            {% for value,label in actions %}<option value="{{ value }}"{% if selected_action == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <input type="search" name="q" value="{{ query }}" placeholder="Buscar persona, registro o resumen" aria-label="Buscar en el historial">
+        <button type="submit">Filtrar</button>
+        <a href="{% url 'management:auditoria' %}">Limpiar</a>
+    </form>
+
+    <section class="cr20-events" aria-label="Acciones administrativas">
+        {% for event in page.object_list %}
+        <article class="cr20-event">
+            <div class="cr20-icon" aria-hidden="true">↻</div>
+            <div>
+                <h2>{{ event.summary }}</h2>
+                <p>{{ event.actor_name }} · {{ event.actor_role|title }} · {{ event.object_label|default:event.object_type|title }}</p>
+                <span class="cr20-badge">{{ event.get_action_display }}</span>
+                {% if event.details.antes or event.details.despues %}
+                <div class="cr20-state">
+                    {% if event.details.antes %}Antes: <b>{{ event.details.antes }}</b>{% endif %}
+                    {% if event.details.despues %}{% if event.details.antes %} · {% endif %}Después: <b>{{ event.details.despues }}</b>{% endif %}
+                </div>
+                {% endif %}
+            </div>
+            <time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"d/m/Y H:i" }}</time>
+        </article>
+        {% empty %}
+        <div class="cr20-empty">No hay acciones administrativas que coincidan con los filtros.</div>
+        {% endfor %}
+    </section>
+
+    {% if page.paginator.num_pages > 1 %}
+    <nav class="cr20-pages" aria-label="Páginas del historial">
+        {% if page.has_previous %}<a href="?action={{ selected_action|urlencode }}&q={{ query|urlencode }}&page={{ page.previous_page_number }}">← Anterior</a>{% endif %}
+        <span>Página {{ page.number }} de {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a href="?action={{ selected_action|urlencode }}&q={{ query|urlencode }}&page={{ page.next_page_number }}">Siguiente →</a>{% endif %}
+    </nav>
+    {% endif %}
+</main>
+{% endblock %}

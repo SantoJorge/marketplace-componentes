@@ -4,14 +4,15 @@ from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.paginator import Paginator
-from django.db.models import Count, F, Q, Sum
+from django.db.models import Avg, Count, F, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.dateparse import parse_date
 
 from apps.accounts.models import Profile
 from apps.accounts.permissions import allowed, role, screen
 from apps.catalog.forms import ProductForm
-from apps.catalog.models import Category, Product
+from apps.catalog.models import Category, Product, ProductWatch
 from apps.orders.models import PurchaseLine, PurchaseOrder
 
 User = get_user_model()
@@ -314,6 +315,19 @@ def catalogo(request):
         productos, 12
     ).get_page(request.GET.get("page"))
 
+    favorite_product_ids = set()
+    if request.user.is_authenticated and role(request.user) == "COMPRADOR":
+        # Materialize the current page IDs. A sliced QuerySet inside IN creates
+        # a LIMIT subquery, which MySQL does not support in this form.
+        page_product_ids = [product.pk for product in pagina.object_list]
+        favorite_product_ids = set(
+            ProductWatch.objects.filter(
+                user=request.user,
+                is_favorite=True,
+                product_id__in=page_product_ids,
+            ).values_list("product_id", flat=True)
+        )
+
     # ==========================================
     # 6. OPCIONES REALES DE FILTROS
     # ==========================================
@@ -353,6 +367,8 @@ def catalogo(request):
         "precio_maximo": maximo,
         "orden": orden,
         "filtros_url": filtros_url,
+        "current_role": role(request.user),
+        "favorite_product_ids": favorite_product_ids,
     }
 
     return render(
@@ -431,6 +447,28 @@ def seller_dashboard(request):
         seller=request.user
     )
 
+    start_raw = request.GET.get("desde", "").strip()
+    end_raw = request.GET.get("hasta", "").strip()
+    start_date = parse_date(start_raw) if start_raw else None
+    end_date = parse_date(end_raw) if end_raw else None
+    if start_raw and start_date is None:
+        messages.error(request, "La fecha inicial no es válida.")
+        start_raw = ""
+    if end_raw and end_date is None:
+        messages.error(request, "La fecha final no es válida.")
+        end_raw = ""
+    if start_date and end_date and start_date > end_date:
+        messages.error(request, "La fecha inicial debe ser anterior o igual a la fecha final.")
+        start_date = end_date = None
+        start_raw = end_raw = ""
+
+    published_products = mine.filter(
+        approval_status="APROBADO",
+        active=True,
+        category__active=True,
+        seller__is_active=True,
+    ).count()
+
     product_stats = mine.aggregate(
         total=Count("pk"),
 
@@ -457,15 +495,24 @@ def seller_dashboard(request):
         units=Sum("stock"),
     )
 
-    # Ventas reales del vendedor.
-    # Los pedidos cancelados no cuentan.
+    from apps.orders.models import ProductReview
+    reputation = ProductReview.objects.filter(
+        order_line__seller=request.user,
+        order_line__order__status="COMPLETADA",
+    ).aggregate(average=Avg("rating"), total=Count("pk"))
+
+    # Solo pedidos completados pertenecientes a este vendedor.
     lines = PurchaseLine.objects.filter(
-        seller=request.user
-    ).exclude(
-        order__status="CANCELADO"
+        seller=request.user,
+        order__status="COMPLETADA",
     )
+    if start_date:
+        lines = lines.filter(order__created_at__date__gte=start_date)
+    if end_date:
+        lines = lines.filter(order__created_at__date__lte=end_date)
 
     sales_stats = lines.aggregate(
+        completed_orders=Count("order_id", distinct=True),
         sold_units=Sum("quantity"),
 
         revenue=Sum(
@@ -486,17 +533,22 @@ def seller_dashboard(request):
         request,
         "catalog/vendedor_dashboard.html",
 
-        total_products=product_stats["total"] or 0,
+        total_products=published_products,
         pending=product_stats["pending"] or 0,
         approved=product_stats["approved"] or 0,
         rejected=product_stats["rejected"] or 0,
         inactive=product_stats["inactive"] or 0,
         units=product_stats["units"] or 0,
+        seller_review_average=reputation["average"],
+        seller_review_count=reputation["total"],
 
         sold_units=sales_stats["sold_units"] or 0,
+        completed_orders=sales_stats["completed_orders"] or 0,
         revenue=sales_stats["revenue"] or Decimal("0.00"),
 
         chart_data=chart_data,
+        date_from=start_raw,
+        date_to=end_raw,
     )
 
 
@@ -668,7 +720,10 @@ def product_detail(request, pk):
     from apps.orders.models import ProductReview
 
     product = get_object_or_404(
-        available_products(),
+        Product.objects.filter(
+            approval_status="APROBADO", active=True,
+            category__active=True, seller__is_active=True,
+        ).select_related("seller", "category"),
         pk=pk,
     )
 
@@ -689,11 +744,23 @@ def product_detail(request, pk):
         total=Count("pk"),
     )
 
+    reputacion_vendedor = ProductReview.objects.filter(
+        order_line__seller_id=product.seller_id,
+        order_line__order__status="COMPLETADA",
+    ).aggregate(promedio=Avg("rating"), total=Count("pk"))
+
     return screen(
         request,
         "catalog/producto.html",
         product=product,
+        product_watch=(
+            ProductWatch.objects.filter(user=request.user, product=product).first()
+            if request.user.is_authenticated and role(request.user) == "COMPRADOR"
+            else None
+        ),
         product_reviews=reviews,
         product_review_average=resumen["promedio"],
         product_review_count=resumen["total"],
+        seller_review_average=reputacion_vendedor["promedio"],
+        seller_review_count=reputacion_vendedor["total"],
     )

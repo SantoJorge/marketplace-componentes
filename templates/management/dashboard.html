@@ -105,7 +105,7 @@
             line-height: 1.6;
         }
 
-        /* OCHO TARJETAS DEL INDEX */
+        /* RESUMEN DE INDICADORES DEL INDEX */
 
         .dashboard-admin .stats-grid {
             display: grid;
@@ -324,6 +324,46 @@
             .dashboard-admin .dashboard-task-button:hover {
                 filter: brightness(1.13);
             }
+
+        .dashboard-admin .dashboard-activity {
+            margin-top: 20px;
+            padding-top: 17px;
+            border-top: 1px solid #503148;
+        }
+
+        .dashboard-admin .dashboard-activity-list {
+            display: grid;
+            gap: 9px;
+        }
+
+        .dashboard-admin .dashboard-activity-item {
+            padding: 11px 12px;
+            border: 1px solid rgba(117,68,92,.55);
+            border-radius: 10px;
+            background: rgba(36,21,30,.72);
+        }
+
+        .dashboard-admin .dashboard-activity-item strong {
+            display: block;
+            color: #f9f4f7;
+            font-size: 12.5px;
+        }
+
+        .dashboard-admin .dashboard-activity-item small {
+            display: block;
+            margin-top: 4px;
+            color: #cbb5c7;
+            font-size: 11.5px;
+        }
+
+        .dashboard-admin .dashboard-activity-link {
+            display: inline-block;
+            margin-top: 12px;
+            color: #ffad79;
+            font-size: 12px;
+            font-weight: 800;
+            text-decoration: none;
+        }
 
             .dashboard-admin .dashboard-task-button.secondary {
                 border-color: #75445c;
@@ -655,6 +695,16 @@
                     <svg class="hz-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8M8 12h8M8 16h5"/></svg> Órdenes
                 </a>
 
+                <a class="sidebar-link"
+                   href="{% url 'management:reportes' %}">
+                    <svg class="hz-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 20h18L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg> Reportes y disputas
+                </a>
+
+                <a class="sidebar-link"
+                   href="{% url 'management:auditoria' %}">
+                    <svg class="hz-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h12v17H4V4h3"/><path d="M8 2h8v4H8zM8 11h8M8 15h8"/></svg> Historial y auditoría
+                </a>
+
                 <div class="sidebar-title">
                     CUENTA
                 </div>
@@ -689,13 +739,13 @@
                 </h1>
 
                 <p class="dashboard-description">
-                    Control total del marketplace: usuarios,
-                    vendedores, productos, categorías y órdenes.
+                    Control del marketplace: usuarios, catálogo,
+                    pedidos, reportes y actividad administrativa.
                 </p>
             </div>
 
             <!-- ==================================
-                 OCHO ESTADÍSTICAS REALES
+                 RESUMEN DEL MARKETPLACE
                  ================================== -->
 
             <section class="stats-grid"
@@ -741,6 +791,18 @@
                     <div class="stat-value">
                         {{ sellers }}
                     </div>
+                </div>
+
+                <div class="stat-card amber">
+                    <div class="stat-icon"><svg class="hz-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 20h18L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg></div>
+                    <div class="stat-label">Reportes abiertos</div>
+                    <div class="stat-value">{{ open_reports }}</div>
+                </div>
+
+                <div class="stat-card purple">
+                    <div class="stat-icon"><svg class="hz-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v13H4zM8 21h8m-4-4v4M8 9h8m-8 4h5"/></svg></div>
+                    <div class="stat-label">Disputas abiertas</div>
+                    <div class="stat-value">{{ open_disputes }}</div>
                 </div>
 
                 <!-- SOLICITUDES -->
@@ -948,6 +1010,30 @@
                            href="{% url 'management:pedidos' %}">
                             Ver
                         </a>
+                    </div>
+
+                    <div class="dashboard-task">
+                        <div class="dashboard-task-icon"><svg class="hz-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 20h18L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg></div>
+                        <div class="dashboard-task-info"><strong>Reportes y disputas</strong><small>{{ open_reports }} reportes · {{ open_disputes }} disputas abiertas</small></div>
+                        <a class="dashboard-task-button" href="{% url 'management:reportes' %}">Revisar</a>
+                    </div>
+
+                    <div class="dashboard-activity">
+                        <div class="dashboard-panel-header">
+                            <h2 class="dashboard-panel-title">Actividad administrativa reciente</h2>
+                            <p class="dashboard-panel-subtitle">{{ activity_today }} acciones registradas hoy</p>
+                        </div>
+                        <div class="dashboard-activity-list">
+                            {% for event in recent_activity %}
+                            <article class="dashboard-activity-item">
+                                <strong>{{ event.summary }}</strong>
+                                <small>{{ event.actor_name }} · {{ event.get_action_display }} · {{ event.created_at|date:"d/m/Y H:i" }}</small>
+                            </article>
+                            {% empty %}
+                            <p class="dashboard-panel-subtitle">Las acciones administrativas aparecerán aquí.</p>
+                            {% endfor %}
+                        </div>
+                        <a class="dashboard-activity-link" href="{% url 'management:auditoria' %}">Abrir historial completo →</a>
                     </div>
 
                 </div>

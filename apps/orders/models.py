@@ -1,3 +1,5 @@
+import uuid
+
 from django.db import models
 from django.contrib.auth.models import User
 
@@ -95,7 +97,7 @@ class CartItem(models.Model):
 
 from django.conf import settings
 
-# Pedidos vinculados al comprador, al vendedor y al catÃ¡logo existentes.
+# Pedidos vinculados al comprador, al vendedor y al catálogo existentes.
 class PurchaseOrder(models.Model):
     STATUSES = [('PENDIENTE_PAGO', 'Pendiente de pago'), ('PAGO_EN_REVISION', 'Pago en revision'), ('PAGADA', 'Pagada'), ('EN_PREPARACION', 'En preparacion'), ('LISTA_ENTREGA', 'Lista para entrega'), ('ENTREGADA', 'Entregada'), ('EN_DISPUTA', 'En disputa'), ('COMPLETADA', 'Completada'), ('CANCELADA', 'Cancelada')] + [('PENDIENTE', 'Pendiente legado'), ('EN_PROCESO', 'En proceso legado'), ('COMPLETADO', 'Completado legado'), ('CANCELADO', 'Cancelado legado')]
     buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='market_orders')
@@ -196,6 +198,52 @@ class StockMovement(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class StockReturn(models.Model):
+    """Auditable physical return recorded while an order dispute is open."""
+
+    CONDITIONS = [
+        ("RESELLABLE", "Apto para reventa"),
+        ("DAMAGED", "Dañado; no reingresa al stock disponible"),
+    ]
+
+    order = models.ForeignKey(
+        PurchaseOrder, on_delete=models.PROTECT, related_name="stock_returns"
+    )
+    line = models.ForeignKey(
+        PurchaseLine, on_delete=models.PROTECT, related_name="stock_returns"
+    )
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name="recorded_stock_returns",
+    )
+    batch_key = models.UUIDField(default=uuid.uuid4)
+    quantity_received = models.PositiveIntegerField()
+    quantity_restocked = models.PositiveIntegerField(default=0)
+    condition = models.CharField(max_length=12, choices=CONDITIONS)
+    staff_note = models.CharField(max_length=2000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=("order", "batch_key", "line"),
+                name="unique_dispute_return_batch_line",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(quantity_received__gte=1),
+                name="stock_return_received_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(quantity_restocked__lte=models.F("quantity_received")),
+                name="stock_return_restocked_lte_received",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Devolución pedido #{self.order_id} · línea #{self.line_id} · {self.quantity_received}"
+
+
 
 class Offer(models.Model):
     STATUSES = [
@@ -290,6 +338,8 @@ class Notification(models.Model):
         ("OFERTA_RESPUESTA", "Respuesta de oferta"),
         ("CANCELACION", "Cancelación"),
         ("DISPUTA", "Disputa"),
+        ("PRECIO_BAJO", "Bajó el precio"),
+        ("STOCK_REPUESTO", "Producto repuesto"),
     ]
 
     recipient = models.ForeignKey(
@@ -317,6 +367,14 @@ class Notification(models.Model):
 
     offer = models.ForeignKey(
         "orders.Offer",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="notifications",
+    )
+
+    product = models.ForeignKey(
+        "catalog.Product",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
@@ -420,3 +478,43 @@ class ProductReview(models.Model):
             f"Producto #{self.order_line.product_id} | "
             f"{self.rating}/5"
         )
+
+
+class MarketplaceReport(models.Model):
+    """Reporte privado de una publicación para revisión administrativa."""
+
+    REASONS = [
+        ("DATOS_INCORRECTOS", "Información incorrecta"),
+        ("PRODUCTO_NO_AUTENTICO", "Posible producto no auténtico"),
+        ("PUBLICACION_INADECUADA", "Publicación inadecuada"),
+        ("OTRO", "Otro motivo"),
+    ]
+    STATUSES = [
+        ("PENDIENTE", "Pendiente"),
+        ("EN_REVISION", "En revisión"),
+        ("RESUELTO", "Resuelto"),
+        ("DESCARTADO", "Descartado"),
+    ]
+
+    reporter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="marketplace_reports")
+    product = models.ForeignKey("catalog.Product", on_delete=models.PROTECT, related_name="marketplace_reports")
+    reason = models.CharField(max_length=32, choices=REASONS)
+    details = models.CharField(max_length=1000)
+    status = models.CharField(max_length=16, choices=STATUSES, default="PENDIENTE")
+    staff_note = models.CharField(max_length=1000, blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="reviewed_marketplace_reports")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["status", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=("reporter", "product"),
+                condition=models.Q(status__in=("PENDIENTE", "EN_REVISION")),
+                name="one_open_report_per_buyer_product",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Reporte #{self.pk} · producto #{self.product_id}"

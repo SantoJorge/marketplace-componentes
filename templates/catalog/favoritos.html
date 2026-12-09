@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Mis favoritos | Marketplace Componentes{% endblock %}
+{% block content %}
+<style>
+    .cr17-page{max-width:1180px;margin:0 auto;padding:38px 24px 72px;color:#f9f4f7}
+    .cr17-head{display:flex;align-items:end;justify-content:space-between;gap:20px;margin-bottom:26px}
+    .cr17-head h1{margin:0;font-size:clamp(28px,4vw,40px)}.cr17-head p{color:#cbb5c7;margin:8px 0 0}
+    .cr17-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:18px}
+    .cr17-card{background:linear-gradient(145deg,#402238,#231723);border:1px solid #75445c;border-radius:18px;padding:20px;box-shadow:0 12px 32px #0005}
+    .cr17-card h2{font-size:18px;margin:0 0 8px}.cr17-card a{color:#ffad79;text-decoration:none}.cr17-price{font-size:22px;color:#fff;margin:14px 0 5px}.cr17-stock{color:#cbb5c7;font-size:13px}
+    .cr17-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.cr17-controls form{margin:0}.cr17-controls button,.cr17-back{background:#2b1b29;border:1px solid #75445c;color:#f9f4f7;border-radius:10px;padding:9px 11px;cursor:pointer}.cr17-controls button:hover,.cr17-back:hover{border-color:#f26716;color:#ffad79}
+    .cr17-empty{padding:38px;border:1px dashed #75445c;border-radius:16px;text-align:center;color:#cbb5c7}.cr17-empty a{color:#ffad79}
+    @media(max-width:640px){.cr17-head{align-items:start;flex-direction:column}}
+</style>
+<main class="cr17-page">
+    <header class="cr17-head"><div><h1>Mis favoritos</h1><p>Guarda componentes y activa avisos para saber cuándo cambia su disponibilidad o precio.</p></div><a class="cr17-back" href="{% url 'catalog:catalogo' %}">Explorar catálogo</a></header>
+    {% if watches %}<div class="cr17-grid">
+        {% for watch in watches %}
+        <article class="cr17-card">
+            <span>{{ watch.product.category.name }}</span>
+            <h2><a href="{% url 'catalog:producto' watch.product_id %}">{{ watch.product.name }}</a></h2>
+            <div class="cr17-price">${{ watch.product.price|floatformat:2 }}</div>
+            <div class="cr17-stock">{% if watch.product.stock %}{{ watch.product.stock }} disponibles{% else %}Agotado{% endif %}</div>
+            <div class="cr17-controls">
+                <form method="post" action="{% url 'catalog:seguimiento_actualizar' watch.product_id %}">{% csrf_token %}<input type="hidden" name="option" value="favorite"><input type="hidden" name="enabled" value="0"><input type="hidden" name="next" value="{% url 'catalog:favoritos' %}"><button type="submit">Quitar favorito</button></form>
+                <form method="post" action="{% url 'catalog:seguimiento_actualizar' watch.product_id %}">{% csrf_token %}<input type="hidden" name="option" value="price"><input type="hidden" name="enabled" value="{% if watch.notify_price_drop %}0{% else %}1{% endif %}"><input type="hidden" name="next" value="{% url 'catalog:favoritos' %}"><button type="submit">{% if watch.notify_price_drop %}✓ Aviso de precio{% else %}Avisarme si baja{% endif %}</button></form>
+                <form method="post" action="{% url 'catalog:seguimiento_actualizar' watch.product_id %}">{% csrf_token %}<input type="hidden" name="option" value="restock"><input type="hidden" name="enabled" value="{% if watch.notify_restock %}0{% else %}1{% endif %}"><input type="hidden" name="next" value="{% url 'catalog:favoritos' %}"><button type="submit">{% if watch.notify_restock %}✓ Aviso de stock{% else %}Avisarme al reponer{% endif %}</button></form>
+            </div>
+        </article>
+        {% endfor %}
+    </div>{% else %}<section class="cr17-empty"><h2>Aún no tienes favoritos</h2><p>Guarda productos desde el catálogo para encontrarlos aquí.</p><a href="{% url 'catalog:catalogo' %}">Ir al catálogo</a></section>{% endif %}
+</main>
+{% endblock %}

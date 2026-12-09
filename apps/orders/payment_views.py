@@ -6,6 +6,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 from apps.accounts.permissions import role
+from apps.management.audit import record_admin_action
 from .models import PaymentReceipt, PurchaseOrder
 from .services import OrderStateError, transition_order
 
@@ -72,11 +73,23 @@ def revisar_comprobante(request, pk, receipt_id):
             rec.save(update_fields=['status', 'observation', 'reviewed_by', 'reviewed_at'])
             target = 'PAGADA' if decision == 'APROBADO' else 'PENDIENTE_PAGO'
             transition_order(pk, target, request.user, observation or 'Comprobante aprobado')
+            record_admin_action(
+                request,
+                action="RECEIPT_REVIEW",
+                object_type="comprobante",
+                object_id=rec.pk,
+                object_label=f"Comprobante #{rec.pk} · Pedido #{order.pk}",
+                summary=f"Comprobante {decision.lower()}",
+                before={"estado": "PENDIENTE"},
+                after={"estado": rec.status, "estado_pedido": target},
+            )
     except OrderStateError as exc:
         messages.error(request, str(exc))
     else:
         messages.success(request, 'Comprobante revisado correctamente.')
-    return redirect('orders:pedido_detalle', pk=pk)
+    # Keep payment review inside the admin Orders screen so the reviewer can
+    # see the updated receipt/order status immediately.
+    return redirect('management:pedidos')
 
 @require_GET
 @login_required

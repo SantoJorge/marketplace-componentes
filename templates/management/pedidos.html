@@ -412,6 +412,48 @@
             font-size: 12px;
         }
 
+        .orders-admin .order-receipt-panel {
+            margin-top: 20px;
+            padding: 16px;
+            border: 1px solid #75445c;
+            border-radius: 12px;
+            background: rgba(48,32,53,.55);
+        }
+
+        .orders-admin .order-receipt-panel h3 {
+            margin: 0 0 10px;
+            color: #ffad79;
+            font-size: 15px;
+        }
+
+        .orders-admin .order-receipt-panel p {
+            margin: 7px 0;
+            color: #e8dce5;
+            font-size: 13px;
+            line-height: 1.6;
+            overflow-wrap: anywhere;
+        }
+
+        .orders-admin .order-receipt-actions {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 14px;
+        }
+
+        .orders-admin .order-receipt-actions textarea {
+            min-width: min(100%, 280px);
+            min-height: 42px;
+            flex: 1 1 280px;
+            padding: 10px 12px;
+            border: 1px solid #81506a;
+            border-radius: 9px;
+            background: #20121e;
+            color: #fff;
+            font: inherit;
+        }
+
         @media (min-width: 901px) {
             .orders-admin .admin-sidebar {
                 position: sticky;
@@ -710,7 +752,7 @@
 
                 <p class="order-description">
                     {{ orders_total }} órdenes registradas.
-                    Puedes actualizar el estado de cada una.
+                    Revisa los comprobantes y actualiza el estado de cada una desde su detalle.
                 </p>
             </div>
 
@@ -740,7 +782,7 @@
                             <th>Fecha</th>
                             <th class="order-center">Artículos</th>
                             <th>Total</th>
-                            <th>Pago</th>
+                            <th>Comprobante</th>
                             <th>Estado</th>
                             <th></th>
                         </tr>
@@ -777,10 +819,7 @@
                             </td>
 
                             <td>
-                                <span class="order-payment"
-                                      title="El modelo actual no registra el método de pago">
-                                    —
-                                </span>
+                                <span class="order-payment">{{ o.payment_summary }}</span>
                             </td>
 
                             <td>
@@ -909,16 +948,37 @@
 
                     <div>
                         <div class="order-detail-label">
-                            Pago / Entrega
+                            Pago / Comprador
                         </div>
 
                         <p>
-                            Método de pago: No registrado<br>
+                            Comprobante: {{ o.payment_summary }}<br>
                             Comprador:
                             {{ o.buyer.get_full_name|default:o.buyer.username }}
                         </p>
                     </div>
                 </div>
+
+                <section class="order-receipt-panel" aria-label="Comprobante de pago">
+                    <h3>Comprobante de pago</h3>
+                    {% if o.latest_receipt %}
+                    <p><strong>Archivo:</strong> {{ o.latest_receipt.file_name }}</p>
+                    <p><strong>Estado:</strong> {{ o.payment_summary }}</p>
+                    <p><strong>Enviado por:</strong> {{ o.latest_receipt.uploaded_by.get_username }} · {{ o.latest_receipt.uploaded_at|date:"d/m/Y H:i" }}</p>
+                    <p><a class="order-button" href="{% url 'orders:descargar_comprobante' o.pk o.latest_receipt.pk %}">Ver comprobante</a></p>
+
+                    {% if o.latest_receipt.status == 'PENDIENTE' and o.status == 'PAGO_EN_REVISION' %}
+                    <form method="post" action="{% url 'orders:revisar_comprobante' o.pk o.latest_receipt.pk %}" class="order-receipt-actions">
+                        {% csrf_token %}
+                        <textarea name="observation" maxlength="2000" placeholder="Si rechazas el comprobante, explica el motivo."></textarea>
+                        <button type="submit" name="decision" value="APROBADO" class="order-button primary">Aprobar comprobante</button>
+                        <button type="submit" name="decision" value="RECHAZADO" class="order-button">Rechazar comprobante</button>
+                    </form>
+                    {% endif %}
+                    {% else %}
+                    <p>No se ha cargado un comprobante en este pedido. El comprador puede adjuntarlo desde <strong>Mis compras → detalle del pedido → Comprobante de pago</strong>.</p>
+                    {% endif %}
+                </section>
 
                 <div class="order-detail-total">
                     <span>Total</span>
