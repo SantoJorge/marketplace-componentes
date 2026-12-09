@@ -292,6 +292,8 @@
                 {% else %}
                 <a class="mc14-btn primary" href="{% url 'orders:ofertas_enviadas' %}">Mi oferta</a>
                 {% endif %}
+                {% elif aviso.product_id %}
+                <a class="mc14-btn primary" href="{% url 'catalog:producto' aviso.product_id %}">Ver producto</a>
                 {% endif %}
 
                 {% if not aviso.is_read %}

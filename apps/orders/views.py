@@ -573,6 +573,9 @@ def checkout(request):
                                 "no disponible."
                             )
 
+                        from apps.catalog.watch_services import notify_product_watchers
+                        notify_product_watchers(producto.pk)
+
 
                         # CR-11: localizar una oferta aceptada y vigente.
                         # El stock ya fue validado y descontado dentro
@@ -1154,7 +1157,7 @@ def notifications_list(request):
     avisos = (
         Notification.objects
         .filter(recipient=request.user)
-        .select_related("order", "offer")
+        .select_related("order", "offer", "product")
         .order_by("-created_at")[:100]
     )
 

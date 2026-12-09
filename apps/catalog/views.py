@@ -4,14 +4,14 @@ from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.paginator import Paginator
-from django.db.models import Count, F, Q, Sum
+from django.db.models import Avg, Count, F, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
 from apps.accounts.models import Profile
 from apps.accounts.permissions import allowed, role, screen
 from apps.catalog.forms import ProductForm
-from apps.catalog.models import Category, Product
+from apps.catalog.models import Category, Product, ProductWatch
 from apps.orders.models import PurchaseLine, PurchaseOrder
 
 User = get_user_model()
@@ -314,6 +314,19 @@ def catalogo(request):
         productos, 12
     ).get_page(request.GET.get("page"))
 
+    favorite_product_ids = set()
+    if request.user.is_authenticated and role(request.user) == "COMPRADOR":
+        # Materialize the current page IDs. A sliced QuerySet inside IN creates
+        # a LIMIT subquery, which MySQL does not support in this form.
+        page_product_ids = [product.pk for product in pagina.object_list]
+        favorite_product_ids = set(
+            ProductWatch.objects.filter(
+                user=request.user,
+                is_favorite=True,
+                product_id__in=page_product_ids,
+            ).values_list("product_id", flat=True)
+        )
+
     # ==========================================
     # 6. OPCIONES REALES DE FILTROS
     # ==========================================
@@ -353,6 +366,8 @@ def catalogo(request):
         "precio_maximo": maximo,
         "orden": orden,
         "filtros_url": filtros_url,
+        "current_role": role(request.user),
+        "favorite_product_ids": favorite_product_ids,
     }
 
     return render(
@@ -457,6 +472,12 @@ def seller_dashboard(request):
         units=Sum("stock"),
     )
 
+    from apps.orders.models import ProductReview
+    reputation = ProductReview.objects.filter(
+        order_line__seller=request.user,
+        order_line__order__status="COMPLETADA",
+    ).aggregate(average=Avg("rating"), total=Count("pk"))
+
     # Ventas reales del vendedor.
     # Los pedidos cancelados no cuentan.
     lines = PurchaseLine.objects.filter(
@@ -492,6 +513,8 @@ def seller_dashboard(request):
         rejected=product_stats["rejected"] or 0,
         inactive=product_stats["inactive"] or 0,
         units=product_stats["units"] or 0,
+        seller_review_average=reputation["average"],
+        seller_review_count=reputation["total"],
 
         sold_units=sales_stats["sold_units"] or 0,
         revenue=sales_stats["revenue"] or Decimal("0.00"),
@@ -668,7 +691,10 @@ def product_detail(request, pk):
     from apps.orders.models import ProductReview
 
     product = get_object_or_404(
-        available_products(),
+        Product.objects.filter(
+            approval_status="APROBADO", active=True,
+            category__active=True, seller__is_active=True,
+        ).select_related("seller", "category"),
         pk=pk,
     )
 
@@ -689,11 +715,23 @@ def product_detail(request, pk):
         total=Count("pk"),
     )
 
+    reputacion_vendedor = ProductReview.objects.filter(
+        order_line__seller_id=product.seller_id,
+        order_line__order__status="COMPLETADA",
+    ).aggregate(promedio=Avg("rating"), total=Count("pk"))
+
     return screen(
         request,
         "catalog/producto.html",
         product=product,
+        product_watch=(
+            ProductWatch.objects.filter(user=request.user, product=product).first()
+            if request.user.is_authenticated and role(request.user) == "COMPRADOR"
+            else None
+        ),
         product_reviews=reviews,
         product_review_average=resumen["promedio"],
         product_review_count=resumen["total"],
+        seller_review_average=reputacion_vendedor["promedio"],
+        seller_review_count=reputacion_vendedor["total"],
     )

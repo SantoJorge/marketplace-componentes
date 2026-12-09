@@ -1,7 +1,9 @@
 
 from django.urls import path
 from . import views
+from .audit_views import admin_audit
 from .perfil_views import perfil_admin_view
+from apps.orders import report_views
 
 app_name = "management"
 
@@ -64,4 +66,8 @@ urlpatterns = [
         views.admin_pedido_estado,
         name="pedido_estado",
     ),
+    path("reportes/", report_views.admin_reports, name="reportes"),
+    path("reportes/<int:pk>/estado/", report_views.admin_report_action, name="reporte_estado"),
+    path("disputas/<int:pk>/resolver/", report_views.admin_dispute_action, name="disputa_resolver"),
+    path("auditoria/", admin_audit, name="auditoria"),
 ]
