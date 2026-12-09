@@ -77,6 +77,8 @@ def release_order_stock(order, *, expired=False):
     for line in lines:
         reservation = reservations.get(line.pk)
         Product.objects.filter(pk=line.product_id).update(stock=F("stock") + line.quantity)
+        from apps.catalog.watch_services import notify_product_watchers
+        notify_product_watchers(line.product_id)
         movement_type = "EXPIRACION" if expired else "LIBERACION"
         StockMovement.objects.create(
             product_id=line.product_id, order=order, reservation=reservation,

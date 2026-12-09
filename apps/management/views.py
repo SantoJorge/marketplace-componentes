@@ -464,6 +464,8 @@ def admin_product_action(request, pk):
                     "updated_at",
                 ]
             )
+            from apps.catalog.watch_services import notify_product_watchers
+            notify_product_watchers(product.pk)
         else:
             product.save(
                 update_fields=[
@@ -629,6 +631,10 @@ def admin_orders(request):
         .annotate(total_articulos=Sum("lines__quantity"))
         .order_by("-created_at")
     )
+
+    status_filter = request.GET.get("status", "").strip()
+    if status_filter in dict(PurchaseOrder.STATUSES):
+        queryset = queryset.filter(status=status_filter)
 
     orders = list(queryset[:150])
 

@@ -25,6 +25,11 @@ urlpatterns += [
     path('pedidos/<int:pk>/comprobante/<int:receipt_id>/revisar/', payment_views.revisar_comprobante, name='revisar_comprobante'),
     path('pedidos/<int:pk>/comprobante/<int:receipt_id>/descargar/', payment_views.descargar_comprobante, name='descargar_comprobante'),
 ]
+
+from . import report_views
+urlpatterns += [
+    path("productos/<int:pk>/reportar/", report_views.report_product, name="producto_reportar"),
+]
 urlpatterns += [path("pedidos/<int:pk>/estado/", views.buyer_order_status, name="pedido_estado")]
 
 
