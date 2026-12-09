@@ -11,7 +11,7 @@ from django.urls import reverse
 from apps.accounts.models import Profile
 from apps.accounts.permissions import allowed, role, screen
 from apps.catalog.forms import ProductForm
-from apps.catalog.models import Category, Product
+from apps.catalog.models import Category, Product, ProductWatch
 from apps.orders.models import PurchaseLine, PurchaseOrder
 
 User = get_user_model()
@@ -353,6 +353,12 @@ def catalogo(request):
         "precio_maximo": maximo,
         "orden": orden,
         "filtros_url": filtros_url,
+        "current_role": role(request.user),
+        "favorite_product_ids": set(
+            ProductWatch.objects.filter(
+                user=request.user, is_favorite=True, product_id__in=pagina.object_list.values("pk")
+            ).values_list("product_id", flat=True)
+        ) if request.user.is_authenticated and role(request.user) == "COMPRADOR" else set(),
     }
 
     return render(
@@ -668,7 +674,10 @@ def product_detail(request, pk):
     from apps.orders.models import ProductReview
 
     product = get_object_or_404(
-        available_products(),
+        Product.objects.filter(
+            approval_status="APROBADO", active=True,
+            category__active=True, seller__is_active=True,
+        ).select_related("seller", "category"),
         pk=pk,
     )
 
@@ -693,6 +702,11 @@ def product_detail(request, pk):
         request,
         "catalog/producto.html",
         product=product,
+        product_watch=(
+            ProductWatch.objects.filter(user=request.user, product=product).first()
+            if request.user.is_authenticated and role(request.user) == "COMPRADOR"
+            else None
+        ),
         product_reviews=reviews,
         product_review_average=resumen["promedio"],
         product_review_count=resumen["total"],

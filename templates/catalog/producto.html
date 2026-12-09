@@ -510,6 +510,15 @@
     }
 </style>
 
+<style>
+    #mc-pd .pd-watch{margin:22px 0;padding:18px;background:linear-gradient(145deg,#402238,#231723);border:1px solid #75445c;border-radius:16px}
+    #mc-pd .pd-watch h2{margin:0 0 12px;color:#f9f4f7;font-size:17px}
+    #mc-pd .pd-watch-actions{display:flex;flex-wrap:wrap;gap:9px}
+    #mc-pd .pd-watch-actions form{margin:0}
+    #mc-pd .pd-watch-actions button{padding:10px 13px;border-radius:10px;border:1px solid #75445c;background:#2b1b29;color:#f9f4f7;cursor:pointer}
+    #mc-pd .pd-watch-actions button:hover{border-color:#f26716;color:#ffad79}
+</style>
+
 
 <div id="mc-pd">
 
@@ -678,6 +687,26 @@
                 </div>
 
 
+                {% if current_role == 'COMPRADOR' and request.user != product.seller %}
+                <section class="pd-watch" aria-label="Favoritos y seguimiento">
+                    <h2>Favoritos y seguimiento</h2>
+                    <div class="pd-watch-actions">
+                        <form method="post" action="{% url 'catalog:seguimiento_actualizar' product.pk %}">
+                            {% csrf_token %}<input type="hidden" name="option" value="favorite"><input type="hidden" name="enabled" value="{% if product_watch.is_favorite %}0{% else %}1{% endif %}">
+                            <button type="submit">{% if product_watch.is_favorite %}♥ Guardado{% else %}♡ Guardar en favoritos{% endif %}</button>
+                        </form>
+                        <form method="post" action="{% url 'catalog:seguimiento_actualizar' product.pk %}">
+                            {% csrf_token %}<input type="hidden" name="option" value="price"><input type="hidden" name="enabled" value="{% if product_watch.notify_price_drop %}0{% else %}1{% endif %}">
+                            <button type="submit">{% if product_watch.notify_price_drop %}✓ Avisarme si baja{% else %}Avisarme si baja de precio{% endif %}</button>
+                        </form>
+                        <form method="post" action="{% url 'catalog:seguimiento_actualizar' product.pk %}">
+                            {% csrf_token %}<input type="hidden" name="option" value="restock"><input type="hidden" name="enabled" value="{% if product_watch.notify_restock %}0{% else %}1{% endif %}">
+                            <button type="submit">{% if product_watch.notify_restock %}✓ Avisarme al reponer{% else %}Avisarme cuando vuelva{% endif %}</button>
+                        </form>
+                    </div>
+                </section>
+                {% endif %}
+
                 <!-- COMPRAS -->
                 {% if request.user.is_authenticated and request.user == product.seller %}
 
@@ -685,6 +714,10 @@
                     ⚠️ Este es tu propio producto.
                     No puedes comprarlo.
                 </div>
+
+                {% elif product.stock < 1 %}
+
+                <div class="pd-own">Este producto está agotado. Puedes activar el aviso de reposición arriba.</div>
 
                 {% else %}
 

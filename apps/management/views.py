@@ -464,6 +464,8 @@ def admin_product_action(request, pk):
                     "updated_at",
                 ]
             )
+            from apps.catalog.watch_services import notify_product_watchers
+            notify_product_watchers(product.pk)
         else:
             product.save(
                 update_fields=[
