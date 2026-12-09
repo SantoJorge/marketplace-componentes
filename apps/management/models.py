@@ -17,6 +17,7 @@ class AuditEvent(models.Model):
         ("RECEIPT_REVIEW", "Revisión de comprobante"),
         ("REPORT_REVIEW", "Revisión de reporte"),
         ("DISPUTE_RESOLUTION", "Resolución de disputa"),
+        ("INVENTORY_RETURN", "Devolución de inventario"),
     ]
 
     actor = models.ForeignKey(

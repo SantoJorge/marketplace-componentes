@@ -1,3 +1,5 @@
+import uuid
+
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
@@ -8,6 +10,7 @@ from apps.catalog.models import Product
 from apps.management.audit import record_admin_action
 from apps.orders.models import MarketplaceReport, PurchaseOrder
 from apps.orders.services import OrderStateError, transition_order
+from apps.orders.stock_services import StockIntegrityError, record_dispute_return
 
 
 @allowed("COMPRADOR")
@@ -57,6 +60,34 @@ def admin_reports(request):
         order.dispute_reason = next(
             (item for item in reversed(history) if item.new_status == "EN_DISPUTA"),
             None,
+        )
+        order.return_batch_key = uuid.uuid4()
+        order.has_returnable_lines = False
+        order.requires_return_to_cancel = False
+        order.all_shipped_lines_returned = True
+        order.inventory_returns_display = list(
+            order.stock_returns.select_related("line", "recorded_by")
+        )
+        totals = {}
+        restocked = {}
+        for returned in order.inventory_returns_display:
+            totals[returned.line_id] = totals.get(returned.line_id, 0) + returned.quantity_received
+            restocked[returned.line_id] = restocked.get(returned.line_id, 0) + returned.quantity_restocked
+        for line in order.lines.all():
+            line.return_received_total = totals.get(line.pk, 0)
+            line.return_restock_total = restocked.get(line.pk, 0)
+            line.return_remaining = max(0, line.quantity - line.return_received_total)
+            line.can_record_return = (
+                line.status in ("ENVIADO", "ENTREGADO") and line.return_remaining > 0
+            )
+            order.has_returnable_lines = order.has_returnable_lines or line.can_record_return
+            if line.status in ("ENVIADO", "ENTREGADO"):
+                order.requires_return_to_cancel = True
+                order.all_shipped_lines_returned = (
+                    order.all_shipped_lines_returned and line.return_remaining == 0
+                )
+        order.can_cancel_order = (
+            not order.requires_return_to_cancel or order.all_shipped_lines_returned
         )
 
     return screen(
@@ -130,4 +161,60 @@ def admin_dispute_action(request, pk):
                 after={"estado": target},
             )
             messages.success(request, f"Disputa del pedido #{order.pk} resuelta.")
+    return redirect("management:reportes")
+
+
+@transaction.atomic
+@allowed("ADMINISTRADOR")
+@require_POST
+def admin_dispute_return(request, pk):
+    order = get_object_or_404(
+        PurchaseOrder.objects.select_for_update(), pk=pk, status="EN_DISPUTA"
+    )
+    try:
+        batch_key = uuid.UUID(request.POST.get("batch_key", ""))
+        entries = []
+        for line_id in order.lines.values_list("pk", flat=True):
+            raw_quantity = request.POST.get(f"return_qty_{line_id}", "0").strip() or "0"
+            try:
+                quantity = int(raw_quantity)
+            except (TypeError, ValueError):
+                raise StockIntegrityError("Indica una cantidad válida para cada artículo.")
+            entries.append({
+                "line_id": line_id,
+                "quantity": quantity,
+                "condition": request.POST.get(f"condition_{line_id}", ""),
+            })
+        note = request.POST.get("staff_note", "")
+        records, created = record_dispute_return(
+            order.pk, request.user, batch_key, entries, note
+        )
+    except (ValueError, TypeError, StockIntegrityError) as error:
+        messages.error(request, str(error) or "No se pudo registrar la devolución.")
+    else:
+        if not created:
+            messages.info(request, "Esta devolución ya se había registrado; el inventario no se modificó otra vez.")
+        else:
+            counts = [
+                {
+                    "linea": record.line_id,
+                    "recibidas": record.quantity_received,
+                    "reingresadas": record.quantity_restocked,
+                    "condicion": record.condition,
+                }
+                for record in records
+            ]
+            record_admin_action(
+                request,
+                action="INVENTORY_RETURN",
+                object_type="pedido",
+                object_id=order.pk,
+                object_label=f"Devolución · Pedido #{order.pk}",
+                summary="Devolución física registrada",
+                after={"lineas": counts, "nota": note.strip()[:2000]},
+            )
+            messages.success(
+                request,
+                "Devolución registrada. Las unidades aptas ya se sumaron al stock disponible; el caso sigue abierto para resolverlo.",
+            )
     return redirect("management:reportes")

@@ -12,7 +12,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from apps.catalog.models import Product
-from .models import PurchaseLine, StockMovement, StockReservation
+from .models import PurchaseLine, StockMovement, StockReservation, StockReturn
 from .services import OrderStateError
 
 
@@ -65,16 +65,32 @@ def release_order_stock(order, *, expired=False):
     }
     if reservations and len(reservations) != len(lines):
         raise StockIntegrityError("Reserva parcial. Requiere revisión administrativa.")
-    if any(line.status in ("ENVIADO", "ENTREGADO") for line in lines):
-        raise StockIntegrityError("Hay unidades enviadas. Requiere revisión administrativa.")
+    shipped_lines = [line for line in lines if line.status in ("ENVIADO", "ENTREGADO")]
+    if shipped_lines:
+        from django.db.models import Sum
+        returned = {
+            row["line_id"]: row["received"] or 0
+            for row in StockReturn.objects.filter(line__order=order)
+            .values("line_id").annotate(received=Sum("quantity_received"))
+        }
+        if any(returned.get(line.pk, 0) < line.quantity for line in shipped_lines):
+            raise StockIntegrityError(
+                "No se puede cancelar: falta registrar la devolución física completa."
+            )
+    shipped_ids = {line.pk for line in shipped_lines}
     for line in lines:
         reservation = reservations.get(line.pk)
-        if reservation and reservation.status != "ACTIVA":
-            raise StockIntegrityError("Reserva ya liberada o consumida. Se evita doble devolución.")
+        expected_status = "CONSUMIDA" if line.pk in shipped_ids else "ACTIVA"
+        if reservation and reservation.status != expected_status:
+            raise StockIntegrityError("La reserva no coincide con el estado del artículo; requiere revisión.")
         if reservation and (reservation.product_id != line.product_id or reservation.quantity != line.quantity):
             raise StockIntegrityError("La reserva no coincide con la línea del pedido.")
     # Nunca devolver parcialmente: todas las validaciones pasan antes del primer UPDATE.
     for line in lines:
+        # Los artículos enviados ya reingresaron (si eran aptos) al registrar
+        # su devolución. No se vuelven a sumar durante la cancelación.
+        if line.pk in shipped_ids:
+            continue
         reservation = reservations.get(line.pk)
         Product.objects.filter(pk=line.product_id).update(stock=F("stock") + line.quantity)
         from apps.catalog.watch_services import notify_product_watchers
@@ -105,3 +121,96 @@ def consume_shipped_line(line):
         movement_type="CONSUMO", quantity_change=0,
         reason="Reserva consumida al enviar; stock ya descontado en checkout",
     )
+
+
+@transaction.atomic
+def record_dispute_return(order_id, actor, batch_key, entries, staff_note):
+    """Record physical returns; only sellable units re-enter available stock."""
+    from django.db.models import Sum
+    from apps.accounts.permissions import role
+    from .models import PurchaseOrder
+
+    if actor is None or not actor.is_authenticated or role(actor) != "ADMINISTRADOR":
+        raise StockIntegrityError("Solo administración puede registrar devoluciones.")
+    note = (staff_note or "").strip()
+    if not note or len(note) > 2000:
+        raise StockIntegrityError("Agrega una nota de hasta 2000 caracteres.")
+
+    order = PurchaseOrder.objects.select_for_update().filter(
+        pk=order_id, status="EN_DISPUTA"
+    ).first()
+    if order is None:
+        raise StockIntegrityError("La orden ya no está en disputa o no existe.")
+
+    # A repeated POST with the same token is acknowledged without changing stock twice.
+    existing = list(
+        StockReturn.objects.filter(order=order, batch_key=batch_key)
+        .select_related("line", "line__product")
+    )
+    if existing:
+        return existing, False
+
+    lines = list(
+        PurchaseLine.objects.select_for_update()
+        .filter(order=order).order_by("pk")
+    )
+    line_by_id = {line.pk: line for line in lines}
+    normalized = []
+    for entry in entries:
+        line_id = entry.get("line_id")
+        quantity = entry.get("quantity")
+        condition = entry.get("condition")
+        if line_id not in line_by_id:
+            raise StockIntegrityError("Una línea no pertenece a esta orden.")
+        if not isinstance(quantity, int) or quantity < 0:
+            raise StockIntegrityError("La cantidad recibida debe ser cero o mayor.")
+        if quantity == 0:
+            continue
+        line = line_by_id[line_id]
+        if line.status not in ("ENVIADO", "ENTREGADO"):
+            raise StockIntegrityError("Solo se registran devoluciones de artículos enviados o entregados.")
+        if condition not in dict(StockReturn.CONDITIONS):
+            raise StockIntegrityError("Selecciona una condición válida para el artículo.")
+        normalized.append((line, quantity, condition))
+
+    if not normalized:
+        raise StockIntegrityError("Indica al menos una cantidad devuelta mayor que cero.")
+
+    totals = {
+        row["line_id"]: row["received"] or 0
+        for row in StockReturn.objects.filter(line__order=order)
+        .values("line_id").annotate(received=Sum("quantity_received"))
+    }
+    for line, quantity, _condition in normalized:
+        remaining = line.quantity - totals.get(line.pk, 0)
+        if quantity > remaining:
+            raise StockIntegrityError(
+                f"{line.product_name}: solo quedan {remaining} unidad(es) por registrar."
+            )
+
+    created = []
+    for line, quantity, condition in normalized:
+        restock = quantity if condition == "RESELLABLE" else 0
+        product = Product.objects.select_for_update().get(pk=line.product_id)
+        record = StockReturn.objects.create(
+            order=order, line=line, recorded_by=actor, batch_key=batch_key,
+            quantity_received=quantity, quantity_restocked=restock,
+            condition=condition, staff_note=note,
+        )
+        if restock:
+            Product.objects.filter(pk=product.pk).update(stock=F("stock") + restock)
+            from apps.catalog.watch_services import notify_product_watchers
+            notify_product_watchers(product.pk)
+        StockMovement.objects.create(
+            product=product,
+            order=order,
+            reservation=StockReservation.objects.filter(line=line).first(),
+            movement_type="DEVOLUCION",
+            quantity_change=restock,
+            reason=(
+                f"Devolución física ({condition.lower()}): "
+                f"{quantity} recibida(s), {restock} al stock. {note}"
+            )[:255],
+        )
+        created.append(record)
+    return created, True

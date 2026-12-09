@@ -154,3 +154,25 @@ class ProductWatch(models.Model):
 
     def __str__(self):
         return f"Seguimiento de {self.product} para usuario #{self.user_id}"
+
+
+class SavedPCConfiguration(models.Model):
+    """Snapshot of a buyer's component selection and compatibility result."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="saved_pc_configurations",
+    )
+    name = models.CharField(max_length=80)
+    components = models.JSONField(default=dict)
+    total = models.DecimalField(max_digits=12, decimal_places=2)
+    compatibility_status = models.CharField(max_length=25)
+    compatibility_details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.name} (usuario #{self.user_id})"

@@ -1,9 +1,11 @@
 from django.urls import path
 from . import views
+from .product_comparison_views import comparar_productos
 app_name = "catalog"
 urlpatterns = [
     path("", views.inicio, name="inicio"),
     path("catalogo/", views.catalogo, name="catalogo"),
+    path("comparar-productos/", comparar_productos, name="comparar_productos"),
     path("tienda/", views.shop, name="tienda"),
     path("tienda/producto/<int:pk>/", views.product_detail, name="producto"),
     path("vendedor/", views.seller_dashboard, name="vendedor_dashboard"),
@@ -16,6 +18,7 @@ urlpatterns = [
 from . import compatibility_views
 urlpatterns += [
     path("compatibilidad/", compatibility_views.comparador, name="compatibilidad"),
+    path("compatibilidad/guardar/", compatibility_views.guardar_configuracion, name="configuracion_guardar"),
     path("vendedor/productos/<int:pk>/ficha-tecnica/", compatibility_views.editar_especificacion, name="especificacion"),
 ]
 

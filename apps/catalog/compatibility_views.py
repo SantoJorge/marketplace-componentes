@@ -1,10 +1,12 @@
 """CR-08: comprobacion basica de componentes, sin afirmar compatibilidad total."""
 import re
+from decimal import Decimal
 from django.contrib import messages
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
-from apps.accounts.permissions import allowed, screen
-from .models import Product, ProductTechnicalSpec
+from django.urls import reverse
+from apps.accounts.permissions import allowed, role, screen
+from .models import Product, ProductTechnicalSpec, SavedPCConfiguration
 
 
 CATEGORY_KINDS = {
@@ -89,11 +91,78 @@ def comparador(request):
         for k, q in groups.items()
     }
     template_name = ("catalog/_compatibilidad_inline.html" if request.GET.get("fragment") == "1" else "catalog/compatibilidad.html")
+    saved_configurations = (
+        SavedPCConfiguration.objects.filter(user=request.user)[:20]
+        if request.user.is_authenticated and role(request.user) == "COMPRADOR"
+        else []
+    )
     return render(request, template_name, {
         "groups": groups,
         "selected_ids": selected_ids,
         "result": evaluate(chosen["cpu"], chosen["placa"], chosen["ram"]) if (request.GET.get("check") == "1" or any(selected_ids.values())) else None,
+        "saved_configurations": saved_configurations,
+        "current_role": role(request.user),
     })
+
+
+@allowed("COMPRADOR")
+def guardar_configuracion(request):
+    if request.method != "POST":
+        return redirect("catalog:compatibilidad")
+
+    categories = {
+        "cpu": "Procesadores",
+        "placa": "Tarjetas madre",
+        "ram": "Memoria RAM",
+    }
+    available = Product.objects.filter(
+        approval_status="APROBADO",
+        active=True,
+        stock__gt=0,
+        category__active=True,
+        seller__is_active=True,
+    ).select_related("category", "technical_spec")
+    selected = {}
+    for slot, category_name in categories.items():
+        raw_id = request.POST.get(slot, "").strip()
+        product = available.filter(
+            pk=int(raw_id), category__name__iexact=category_name
+        ).first() if raw_id.isdecimal() else None
+        if product is None:
+            messages.error(request, "Selecciona un producto disponible para cada componente.")
+            return redirect("catalog:compatibilidad")
+        selected[slot] = product
+
+    result = evaluate(selected["cpu"], selected["placa"], selected["ram"])
+    components = {}
+    for slot, product in selected.items():
+        technical = getattr(product, "technical_spec", None)
+        components[slot] = {
+            "id": product.pk,
+            "name": product.name,
+            "brand": product.brand,
+            "model": product.model,
+            "price": str(product.price),
+            "socket": technical.socket if technical else "",
+            "ram_type": technical.ram_type if technical else "",
+        }
+
+    name = request.POST.get("name", "").strip()[:80] or "Mi configuración"
+    total = sum((product.price for product in selected.values()), Decimal("0.00"))
+    SavedPCConfiguration.objects.create(
+        user=request.user,
+        name=name,
+        components=components,
+        total=total,
+        compatibility_status=result["general"],
+        compatibility_details={
+            "socket": result["cpu_message"],
+            "ram": result["ram_message"],
+        },
+    )
+    messages.success(request, "Configuración guardada en tu cuenta.")
+    query = "&".join(f"{slot}={product.pk}" for slot, product in selected.items())
+    return redirect(f"{reverse('catalog:compatibilidad')}?check=1&{query}")
 
 
 @allowed("VENDEDOR")

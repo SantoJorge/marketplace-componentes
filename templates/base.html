@@ -842,7 +842,9 @@
   const shell = document.getElementById('mc-cr08-shell');
   if (!shell) return;
   const compatibilityUrl = "{% url 'catalog:compatibilidad' %}";
+  const comparisonUrl = "{% url 'catalog:comparar_productos' %}";
   const compatibilityPath = new URL(compatibilityUrl, window.location.href).pathname;
+  const comparisonPath = new URL(comparisonUrl, window.location.href).pathname;
   // Preserve the INDEX's Arma tu PC entry inside the existing navigation.
   const nav = document.querySelector('#navbar .nav-links, header .nav-links, header nav, .mc-navbar nav, nav.mc-nav');
   if (nav) {
@@ -858,6 +860,24 @@
       const sample = links.find(a => a.className);
       if (sample) entry.className = sample.className;
       nav.appendChild(entry);
+    }
+    const currentLinks = [...nav.querySelectorAll('a[href]')];
+    const comparisonPresent = currentLinks.some(a => {
+      try { return new URL(a.href, location.href).pathname === comparisonPath; }
+      catch (_) { return false; }
+    });
+    if (!comparisonPresent) {
+      const entry = document.createElement('a');
+      entry.href = comparisonUrl;
+      entry.setAttribute('aria-label', 'Comparar productos');
+      entry.textContent = '↔ Comparador';
+      const buildEntry = currentLinks.find(a => {
+        try { return new URL(a.href, location.href).pathname === compatibilityPath; }
+        catch (_) { return false; }
+      });
+      if (buildEntry && buildEntry.className) entry.className = buildEntry.className;
+      if (buildEntry) buildEntry.insertAdjacentElement('afterend', entry);
+      else nav.appendChild(entry);
     }
   }
   let savedContent = null;
@@ -904,12 +924,12 @@
       const memory = selectedSpec('ram');
       const itemSocket = socket(option.dataset.socket);
       const itemDdr = ddr(option.dataset.ramType);
-      if (key === 'cpu' && board) return !!itemSocket && !!board.socket && itemSocket === board.socket;
+      if (key === 'cpu' && board && itemSocket && board.socket) return itemSocket === board.socket;
       if (key === 'placa') {
-        if (cpu && (!itemSocket || !cpu.socket || itemSocket !== cpu.socket)) return false;
-        if (memory && (!itemDdr || !memory.ddr || itemDdr !== memory.ddr)) return false;
+        if (cpu && itemSocket && cpu.socket && itemSocket !== cpu.socket) return false;
+        if (memory && itemDdr && memory.ddr && itemDdr !== memory.ddr) return false;
       }
-      if (key === 'ram' && board) return !!itemDdr && !!board.ddr && itemDdr === board.ddr;
+      if (key === 'ram' && board && itemDdr && board.ddr) return itemDdr === board.ddr;
       return true;
     }
 
@@ -995,6 +1015,13 @@
 
     Object.values(fields).forEach(select => select && select.addEventListener('change', refresh));
     refresh();
+    const saveForm = shell.querySelector('#mc-cr08-save-form');
+    if (saveForm) saveForm.addEventListener('submit', function () {
+      Object.entries(fields).forEach(([key, select]) => {
+        const hidden = saveForm.elements.namedItem(key);
+        if (hidden) hidden.value = select ? select.value : '';
+      });
+    });
   }
   initCompatibilityFilters();
   function restore() {

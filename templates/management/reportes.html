@@ -16,8 +16,19 @@
     .cr18-form select,.cr18-form textarea{width:100%;padding:10px;border:1px solid #75445c;border-radius:9px;background:#24151e;color:#f9f4f7;font:inherit}
     .cr18-form textarea{min-height:42px;max-height:110px;resize:vertical}
     .cr18-form button{min-height:42px;padding:9px 12px;border:1px solid #8c0d24;border-radius:9px;background:#8c0d24;color:white;font:inherit}
+    .cr18-return{margin-top:18px;padding:16px;border:1px solid #75445c;border-radius:12px;background:rgba(36,21,30,.62)}
+    .cr18-return h4{margin:0 0 7px;color:#ffad79}.cr18-return-intro{margin:0 0 13px;color:#cbb5c7;font-size:13px}
+    .cr18-return-row{display:grid;grid-template-columns:minmax(180px,1.5fr) minmax(95px,.6fr) minmax(200px,1fr);gap:10px;align-items:center;padding:10px 0;border-top:1px solid #75445c}
+    .cr18-return-row label{display:grid;gap:5px;color:#cbb5c7;font-size:12px}
+    .cr18-return-row input,.cr18-return-row select{width:100%;padding:9px;border:1px solid #75445c;border-radius:8px;background:#24151e;color:#f9f4f7;font:inherit}
+    .cr18-return-note{display:grid;gap:6px;margin-top:12px;color:#cbb5c7;font-size:12px}
+    .cr18-return-note textarea{width:100%;min-height:58px;padding:10px;border:1px solid #75445c;border-radius:8px;background:#24151e;color:#f9f4f7;font:inherit}
+    .cr18-return button{min-height:42px;margin-top:12px;padding:9px 14px;border:1px solid #f26716;border-radius:9px;background:#f26716;color:white;font:inherit;font-weight:700}
+    .cr18-return-history{margin:12px 0;padding-left:20px;color:#cbb5c7;font-size:13px}
+    .cr18-return-status{margin:14px 0 0;padding:10px 12px;border-radius:9px;background:rgba(120,212,154,.12);color:#78d49a;font-weight:700}
+    .cr18-return-pending{margin:14px 0 0;padding:10px 12px;border-radius:9px;background:rgba(242,103,22,.1);color:#ffad79}
     .cr18-empty{padding:18px 0;color:#cbb5c7}
-    @media(max-width:680px){.cr18-form{grid-template-columns:1fr}.cr18-form button{justify-self:start}}
+    @media(max-width:680px){.cr18-form{grid-template-columns:1fr}.cr18-form button{justify-self:start}.cr18-return-row{grid-template-columns:1fr}}
 </style>
 <main class="cr18-admin">
     <h1>Reportes y disputas</h1>
@@ -31,9 +42,50 @@
                 <div class="cr18-item-head"><div><h3>Pedido #{{ order.pk }} · {{ order.buyer.get_full_name|default:order.buyer.username }}</h3><div class="cr18-muted">{{ order.lines.count }} artículo(s) · Total ${{ order.total|floatformat:2 }} · Abierta {{ order.dispute_reason.created_at|date:"d/m/Y H:i" }}</div></div><span class="cr18-badge">En revisión</span></div>
                 <p class="cr18-details">{{ order.dispute_reason.reason }}</p>
                 <div class="cr18-muted">{% for line in order.lines.all %}{{ line.product_name }} · {{ line.seller.username }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</div>
+                {% if order.requires_return_to_cancel %}
+                    {% if order.all_shipped_lines_returned %}
+                    <p class="cr18-return-status">Devolución completa registrada. Ya puedes resolver la disputa y cancelar el pedido si corresponde.</p>
+                    {% else %}
+                    <p class="cr18-return-pending">Para cancelar, registra primero la devolución completa de los artículos enviados o entregados.</p>
+                    {% endif %}
+                {% endif %}
+                {% if order.inventory_returns_display %}
+                <div class="cr18-return">
+                    <h4>Devoluciones registradas</h4>
+                    <ul class="cr18-return-history">
+                        {% for returned in order.inventory_returns_display %}
+                        <li>{{ returned.line.product_name }}: {{ returned.quantity_received }} recibida(s), {{ returned.quantity_restocked }} reingresada(s) · {{ returned.get_condition_display }} · {{ returned.created_at|date:"d/m/Y H:i" }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+                {% if order.has_returnable_lines %}
+                <div class="cr18-return">
+                    <h4>Registrar devolución física</h4>
+                    <p class="cr18-return-intro">Registra solo unidades que el vendedor ya recibió y revisó. Las aptas vuelven al stock disponible; las dañadas quedan registradas sin ofrecerse a otros compradores.</p>
+                    <form method="post" action="{% url 'management:disputa_devolucion' order.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="batch_key" value="{{ order.return_batch_key }}">
+                        {% for line in order.lines.all %}
+                            {% if line.can_record_return %}
+                            <div class="cr18-return-row">
+                                <div><strong>{{ line.product_name }}</strong><div class="cr18-muted">{{ line.get_status_display }} · {{ line.return_received_total }}/{{ line.quantity }} devuelta(s); faltan {{ line.return_remaining }}</div></div>
+                                <label>Cantidad recibida<input type="number" name="return_qty_{{ line.pk }}" min="0" max="{{ line.return_remaining }}" step="1" value="0"></label>
+                                <label>Condición<select name="condition_{{ line.pk }}"><option value="">Seleccionar</option><option value="RESELLABLE">Apto para reventa</option><option value="DAMAGED">Dañado; no reingresar</option></select></label>
+                            </div>
+                            {% elif line.status == "ENVIADO" or line.status == "ENTREGADO" %}
+                            <div class="cr18-return-row"><div><strong>{{ line.product_name }}</strong><div class="cr18-muted">Devolución completa registrada: {{ line.return_received_total }}/{{ line.quantity }}</div></div></div>
+                            {% endif %}
+                        {% endfor %}
+                        <label class="cr18-return-note">Nota de recepción y revisión<textarea name="staff_note" maxlength="2000" required placeholder="Describe cuándo se recibió el artículo y la condición observada"></textarea></label>
+                        <button type="submit">Marcar devolución recibida</button>
+                    </form>
+                    <p class="cr18-return-intro">Al confirmar el retorno, las unidades aptas se agregan al stock. La cancelación posterior no las vuelve a sumar.</p>
+                </div>
+                {% endif %}
                 <form class="cr18-form" method="post" action="{% url 'management:disputa_resolver' order.pk %}">
                     {% csrf_token %}
-                    <label>Resolución<select name="status" required><option value="">Seleccionar</option><option value="PAGADA">Continuar pedido</option><option value="COMPLETADA">Confirmar completado</option><option value="CANCELADA">Cancelar pedido</option></select></label>
+                    <label>Resolución<select name="status" required><option value="">Seleccionar</option><option value="PAGADA">Continuar pedido</option><option value="COMPLETADA">Confirmar completado</option>{% if order.can_cancel_order %}<option value="CANCELADA">Cancelar pedido</option>{% else %}<option value="" disabled>Cancelar (requiere devolución completa)</option>{% endif %}</select></label>
                     <label>Motivo de resolución<textarea name="reason" maxlength="2000" required placeholder="Resume la decisión y la información revisada"></textarea></label>
                     <button type="submit">Guardar resolución</button>
                 </form>

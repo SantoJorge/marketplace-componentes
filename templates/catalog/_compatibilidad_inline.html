@@ -386,7 +386,7 @@
                             data-price="{{ p.price|stringformat:'s' }}"
                             {% if p.image %}data-hz-image="{{ p.image.url|escape }}"{% endif %}
                             {% if key == 'cpu' and selected_ids.cpu == p.pk|stringformat:'s' or key == 'placa' and selected_ids.placa == p.pk|stringformat:'s' or key == 'ram' and selected_ids.ram == p.pk|stringformat:'s' %}selected{% endif %}>
-                            {% if p.brand and p.brand|lower not in p.name|lower %}{{ p.brand }} {% endif %}{{ p.name }} (${{ p.price }})
+                            {% if p.brand and p.brand|lower not in p.name|lower %}{{ p.brand }} {% endif %}{{ p.name }} (${{ p.price }}){% if key == 'placa' and not p.technical_spec.socket or key == 'placa' and not p.technical_spec.ram_type %} · ficha técnica incompleta{% elif key == 'cpu' and not p.technical_spec.socket %} · socket pendiente{% elif key == 'ram' and not p.technical_spec.ram_type %} · tipo DDR pendiente{% endif %}
                         </option>
 
                         {% endfor %}
@@ -493,7 +493,44 @@
 
         </div>
 
+        {% if current_role == 'COMPRADOR' %}
+        <form id="mc-cr08-save-form" method="post" action="{% url 'catalog:configuracion_guardar' %}" class="c8-actions" style="margin-top:16px;align-items:center">
+            {% csrf_token %}
+            <input type="hidden" name="cpu" value="{{ selected_ids.cpu }}">
+            <input type="hidden" name="placa" value="{{ selected_ids.placa }}">
+            <input type="hidden" name="ram" value="{{ selected_ids.ram }}">
+            <label for="mc-cr08-config-name" style="margin:0">Nombre
+                <input id="mc-cr08-config-name" name="name" maxlength="80" placeholder="Mi configuración" style="margin-left:8px;min-height:40px;padding:8px 10px;border:1px solid var(--c8-border);border-radius:8px;background:#211822;color:var(--c8-text)">
+            </label>
+            <button class="c8-btn c8-primary" type="submit">Guardar configuración</button>
+        </form>
+        {% endif %}
+
     </section>
+
+    {% if current_role == 'COMPRADOR' %}
+    <section class="c8-panel" aria-labelledby="mc-cr08-saved-title">
+        <div class="c8-panel-title" id="mc-cr08-saved-title">Mis configuraciones guardadas</div>
+        {% if saved_configurations %}
+            <div style="display:grid;gap:12px">
+            {% for saved in saved_configurations %}
+                <article style="padding:16px;border:1px solid var(--c8-border);border-radius:10px;background:var(--c8-card)">
+                    <strong>{{ saved.name }}</strong>
+                    <span class="c8-detail"> · {{ saved.created_at|date:"d/m/Y H:i" }} · {{ saved.compatibility_status }}</span>
+                    <ul style="margin-top:8px">
+                        <li>Procesador: {{ saved.components.cpu.brand }} {{ saved.components.cpu.name }} — ${{ saved.components.cpu.price }}</li>
+                        <li>Tarjeta madre: {{ saved.components.placa.brand }} {{ saved.components.placa.name }} — ${{ saved.components.placa.price }}</li>
+                        <li>Memoria RAM: {{ saved.components.ram.brand }} {{ saved.components.ram.name }} — ${{ saved.components.ram.price }}</li>
+                    </ul>
+                    <div class="c8-detail">Total guardado: ${{ saved.total|floatformat:2 }} · {{ saved.compatibility_details.socket }} {{ saved.compatibility_details.ram }}</div>
+                </article>
+            {% endfor %}
+            </div>
+        {% else %}
+            <p class="c8-detail">Todavía no has guardado configuraciones.</p>
+        {% endif %}
+    </section>
+    {% endif %}
 
     <section class="c8-panel">
 

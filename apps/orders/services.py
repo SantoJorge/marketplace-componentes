@@ -4,7 +4,7 @@ from django.db.models import F
 
 from apps.accounts.permissions import role
 from apps.catalog.models import Product
-from .models import PurchaseOrder, PurchaseLine, OrderStatusHistory
+from .models import PurchaseOrder, PurchaseLine, OrderStatusHistory, StockReturn
 
 
 # FASE 7.1 - CR-06
@@ -195,14 +195,26 @@ def _validate(order, new_status, actor, reason=""):
             )
 
     if new_status in ("CANCELADA", "CANCELADO"):
-        if any(
-            line.status in ("ENVIADO", "ENTREGADO")
-            for line in lines
-        ):
-            raise OrderStateError(
-                "Hay artículos enviados o entregados. "
-                "Se requiere revisión manual del inventario."
-            )
+        shipped_lines = [
+            line for line in lines
+            if line.status in ("ENVIADO", "ENTREGADO")
+        ]
+        if shipped_lines:
+            if current != "EN_DISPUTA":
+                raise OrderStateError(
+                    "Hay artículos enviados o entregados. "
+                    "Registra primero su devolución física desde Reportes y disputas."
+                )
+            from django.db.models import Sum
+            returned = {
+                row["line_id"]: row["received"] or 0
+                for row in StockReturn.objects.filter(line__order=order)
+                .values("line_id").annotate(received=Sum("quantity_received"))
+            }
+            if any(returned.get(line.pk, 0) < line.quantity for line in shipped_lines):
+                raise OrderStateError(
+                    "Para cancelar, registra la devolución física completa de cada artículo enviado o entregado."
+                )
 
         if current == "PENDIENTE":
             if any(

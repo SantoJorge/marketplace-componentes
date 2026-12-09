@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Comparar productos | Marketplace Componentes{% endblock %}
+{% block content %}
+<style>
+    .mc-compare{--bg:#24151e;--panel:#302035;--panel2:#3a293b;--line:#75445c;--purple:#3e2259;--wine:#8c0d24;--orange:#f26716;--peach:#ffad79;--muted:#cbb5c7;--text:#f9f4f7;max-width:1220px;margin:22px auto 54px;padding:0 18px;color:var(--text)}
+    .mc-compare a{color:var(--peach)}.mc-compare .mc-compare-crumb{font-size:13px;color:var(--muted);margin-bottom:18px}.mc-compare h1{font-size:clamp(27px,4vw,40px);margin:0}.mc-compare h1 span{color:var(--peach)}
+    .mc-compare .mc-compare-intro{color:var(--muted);max-width:700px;line-height:1.65;margin:9px 0 22px}.mc-compare .mc-compare-panel{background:linear-gradient(145deg,var(--panel),#241923);border:1px solid var(--line);border-radius:18px;padding:22px;margin:18px 0;box-shadow:0 14px 35px #120b12aa}
+    .mc-compare .mc-compare-panel h2{font-size:19px;margin:0 0 6px}.mc-compare .mc-compare-help{color:var(--muted);font-size:13px;margin:0 0 18px}
+    .mc-compare .mc-compare-selects{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.mc-compare .mc-compare-field{background:#241923;border:1px solid #5b3c53;border-radius:13px;padding:14px;min-width:0}
+    .mc-compare .mc-compare-field label{display:block;color:var(--peach);font-size:13px;font-weight:700;margin-bottom:8px}.mc-compare .mc-compare-field select{width:100%;min-height:46px;border:1px solid var(--line);border-radius:9px;background:#302035;color:var(--text);padding:10px;font:inherit}
+    .mc-compare .mc-compare-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:17px}.mc-compare .mc-compare-count{color:var(--muted);font-size:13px;flex:1}
+    .mc-compare .mc-btn{display:inline-flex;justify-content:center;align-items:center;min-height:42px;padding:10px 15px;border-radius:10px;border:1px solid var(--line);font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+    .mc-compare .mc-btn-primary{background:var(--orange);border-color:var(--orange);color:#fff}.mc-compare .mc-btn-secondary{background:var(--purple);color:var(--text)}
+    .mc-compare .mc-compare-error{padding:12px 14px;border:1px solid #91445a;background:#351d2a;color:#ffc0ce;border-radius:10px;margin:14px 0}
+    .mc-compare .mc-compare-table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px}.mc-compare table{width:100%;border-collapse:collapse;min-width:650px;background:#271b29}
+    .mc-compare th,.mc-compare td{text-align:left;padding:14px;border-bottom:1px solid #59394f;vertical-align:top}.mc-compare thead th{background:#302035;color:var(--peach);min-width:180px}.mc-compare thead th:first-child{min-width:150px;color:var(--muted)}
+    .mc-compare tbody th{width:170px;color:var(--muted);font-weight:650;background:#291d2b}.mc-compare .mc-compare-product{display:grid;gap:7px}.mc-compare .mc-compare-product img{width:100%;height:135px;object-fit:contain;background:#241923;border-radius:10px}.mc-compare .mc-compare-product strong{color:var(--text);font-size:15px}.mc-compare .mc-compare-product small{color:var(--muted)}.mc-compare .mc-compare-price{color:var(--peach);font-size:19px;font-weight:800}
+    .mc-compare .mc-compare-empty{padding:30px;text-align:center;color:var(--muted)}.mc-compare .mc-compare-description{max-width:330px;white-space:pre-line;line-height:1.5}
+    @media(max-width:760px){.mc-compare .mc-compare-selects{grid-template-columns:1fr}.mc-compare .mc-compare-panel{padding:16px}.mc-compare .mc-compare-actions .mc-btn{width:100%}}
+</style>
+<main class="mc-compare">
+    <div class="mc-compare-crumb"><a href="{% url 'catalog:inicio' %}">Inicio</a> / <a href="{% url 'catalog:catalogo' %}">Catálogo</a> / Comparar productos</div>
+    <h1>Compara tus <span>opciones</span></h1>
+    <p class="mc-compare-intro">Elige entre dos y tres productos de una misma categoría para revisar sus datos lado a lado. Las publicaciones agotadas o no aprobadas no aparecen.</p>
+
+    <section class="mc-compare-panel" aria-labelledby="mc-compare-pick-title">
+        <h2 id="mc-compare-pick-title">Selecciona productos</h2>
+        <p class="mc-compare-help">Primero elige un producto; los siguientes menús se ajustarán a su categoría. El tercer producto es opcional.</p>
+        {% if error %}<div class="mc-compare-error" role="alert">{{ error }}</div>{% endif %}
+        <form method="get" action="{% url 'catalog:comparar_productos' %}" id="mc-compare-form">
+            <input type="hidden" name="comparar" value="1">
+            <div class="mc-compare-selects">
+                {% for slot in slots %}
+                <div class="mc-compare-field">
+                    <label for="mc-compare-{{ forloop.counter }}">{{ slot.label }}</label>
+                    <select id="mc-compare-{{ forloop.counter }}" name="producto_{{ forloop.counter }}" {% if slot.required %}required{% endif %} data-compare-select="{{ forloop.counter }}">
+                        <option value="">{% if not slot.required %}No agregar un tercero{% else %}Seleccionar producto{% endif %}</option>
+                        {% for product in products %}
+                        <option value="{{ product.pk }}" data-category="{{ product.category_id }}" {% if slot.value == product.pk|stringformat:'s' %}selected{% endif %}>
+                            {{ product.category.name }} · {{ product.brand }} {{ product.name }} · ${{ product.price|floatformat:2 }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endfor %}
+            </div>
+            <div class="mc-compare-actions">
+                <span class="mc-compare-count" id="mc-compare-status" aria-live="polite">Selecciona 2 o 3 productos de la misma categoría.</span>
+                <button class="mc-btn mc-btn-primary" type="submit">Comparar productos</button>
+                <a class="mc-btn mc-btn-secondary" href="{% url 'catalog:comparar_productos' %}">Limpiar selección</a>
+            </div>
+        </form>
+    </section>
+
+    {% if selected_products %}
+    <section class="mc-compare-panel" aria-labelledby="mc-compare-result-title">
+        <h2 id="mc-compare-result-title">Comparación: {{ selected_products.0.category.name }}</h2>
+        <p class="mc-compare-help">Compara los datos publicados por los vendedores. Revisa la ficha completa antes de comprar.</p>
+        <div class="mc-compare-table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Característica</th>
+                        {% for product in selected_products %}
+                        <th scope="col">
+                            <div class="mc-compare-product">
+                                {% if product.image %}<img src="{{ product.image.url }}" alt="{{ product.name }}" loading="lazy">{% endif %}
+                                <a href="{% url 'catalog:producto' product.pk %}"><strong>{{ product.name }}</strong></a>
+                                <small>{{ product.seller.seller_profile.business_name|default:product.seller.username }}</small>
+                                <a href="{% url 'catalog:producto' product.pk %}">Ver detalle</a>
+                            </div>
+                        </th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><th scope="row">Precio</th>{% for product in selected_products %}<td class="mc-compare-price">${{ product.price|floatformat:2 }}</td>{% endfor %}</tr>
+                    <tr><th scope="row">Marca</th>{% for product in selected_products %}<td>{{ product.brand|default:"—" }}</td>{% endfor %}</tr>
+                    <tr><th scope="row">Modelo</th>{% for product in selected_products %}<td>{{ product.model|default:"—" }}</td>{% endfor %}</tr>
+                    <tr><th scope="row">Condición</th>{% for product in selected_products %}<td>{{ product.get_condition_display }}</td>{% endfor %}</tr>
+                    <tr><th scope="row">Categoría</th>{% for product in selected_products %}<td>{{ product.category.name }}</td>{% endfor %}</tr>
+                    <tr><th scope="row">Tipo de componente</th>{% for product in selected_products %}<td>{{ product.compare_component_type }}</td>{% endfor %}</tr>
+                    <tr><th scope="row">Socket</th>{% for product in selected_products %}<td>{{ product.compare_socket }}</td>{% endfor %}</tr>
+                    <tr><th scope="row">Tipo de memoria</th>{% for product in selected_products %}<td>{{ product.compare_ram_type }}</td>{% endfor %}</tr>
+                    <tr><th scope="row">Descripción / especificaciones</th>{% for product in selected_products %}<td class="mc-compare-description">{{ product.description|default:"Sin descripción" }}</td>{% endfor %}</tr>
+                    <tr><th scope="row">Disponibilidad</th>{% for product in selected_products %}<td>{{ product.stock }} unidad(es)</td>{% endfor %}</tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+</main>
+<script>
+(() => {
+    const form = document.getElementById("mc-compare-form");
+    if (!form) return;
+    const selects = [...form.querySelectorAll("[data-compare-select]")];
+    const status = document.getElementById("mc-compare-status");
+
+    function refreshOptions() {
+        const category = selects[0].selectedOptions[0]?.dataset.category || "";
+        selects.slice(1).forEach(select => {
+            select.disabled = !category;
+            if (!category) select.value = "";
+            [...select.options].forEach(option => {
+                if (!option.value) return;
+            const anotherSelected = selects.some(other => other !== select && other.value === option.value);
+                option.disabled = anotherSelected || (!!category && option.dataset.category !== category);
+            });
+            if (select.selectedOptions[0]?.disabled) select.value = "";
+        });
+        const count = selects.filter(select => select.value).length;
+        status.textContent = `${count} de 3 seleccionados · selecciona dos o tres de la misma categoría.`;
+    }
+
+    selects.forEach(select => select.addEventListener("change", refreshOptions));
+    form.addEventListener("submit", event => {
+        const selected = selects.map(select => select.selectedOptions[0]).filter(option => option?.value);
+        const categories = new Set(selected.map(option => option.dataset.category));
+        const ids = selected.map(option => option.value);
+        if (selected.length < 2 || selected.length > 3 || categories.size !== 1 || new Set(ids).size !== ids.length) {
+            event.preventDefault();
+            status.textContent = "Elige dos o tres productos distintos de la misma categoría.";
+        }
+    });
+    refreshOptions();
+})();
+</script>
+{% endblock %}

@@ -7,6 +7,7 @@ from django.core.paginator import Paginator
 from django.db.models import Avg, Count, F, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.dateparse import parse_date
 
 from apps.accounts.models import Profile
 from apps.accounts.permissions import allowed, role, screen
@@ -446,6 +447,28 @@ def seller_dashboard(request):
         seller=request.user
     )
 
+    start_raw = request.GET.get("desde", "").strip()
+    end_raw = request.GET.get("hasta", "").strip()
+    start_date = parse_date(start_raw) if start_raw else None
+    end_date = parse_date(end_raw) if end_raw else None
+    if start_raw and start_date is None:
+        messages.error(request, "La fecha inicial no es válida.")
+        start_raw = ""
+    if end_raw and end_date is None:
+        messages.error(request, "La fecha final no es válida.")
+        end_raw = ""
+    if start_date and end_date and start_date > end_date:
+        messages.error(request, "La fecha inicial debe ser anterior o igual a la fecha final.")
+        start_date = end_date = None
+        start_raw = end_raw = ""
+
+    published_products = mine.filter(
+        approval_status="APROBADO",
+        active=True,
+        category__active=True,
+        seller__is_active=True,
+    ).count()
+
     product_stats = mine.aggregate(
         total=Count("pk"),
 
@@ -478,15 +501,18 @@ def seller_dashboard(request):
         order_line__order__status="COMPLETADA",
     ).aggregate(average=Avg("rating"), total=Count("pk"))
 
-    # Ventas reales del vendedor.
-    # Los pedidos cancelados no cuentan.
+    # Solo pedidos completados pertenecientes a este vendedor.
     lines = PurchaseLine.objects.filter(
-        seller=request.user
-    ).exclude(
-        order__status="CANCELADO"
+        seller=request.user,
+        order__status="COMPLETADA",
     )
+    if start_date:
+        lines = lines.filter(order__created_at__date__gte=start_date)
+    if end_date:
+        lines = lines.filter(order__created_at__date__lte=end_date)
 
     sales_stats = lines.aggregate(
+        completed_orders=Count("order_id", distinct=True),
         sold_units=Sum("quantity"),
 
         revenue=Sum(
@@ -507,7 +533,7 @@ def seller_dashboard(request):
         request,
         "catalog/vendedor_dashboard.html",
 
-        total_products=product_stats["total"] or 0,
+        total_products=published_products,
         pending=product_stats["pending"] or 0,
         approved=product_stats["approved"] or 0,
         rejected=product_stats["rejected"] or 0,
@@ -517,9 +543,12 @@ def seller_dashboard(request):
         seller_review_count=reputation["total"],
 
         sold_units=sales_stats["sold_units"] or 0,
+        completed_orders=sales_stats["completed_orders"] or 0,
         revenue=sales_stats["revenue"] or Decimal("0.00"),
 
         chart_data=chart_data,
+        date_from=start_raw,
+        date_to=end_raw,
     )
 
 

@@ -383,6 +383,17 @@ Dashboard del vendedor | Marketplace Componentes
 
     </header>
 
+    <form method="get" class="mc-sd-panel" style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:22px">
+        <label style="margin:0;color:#e9eefb;font-size:13px">Desde
+            <input type="date" name="desde" value="{{ date_from }}" style="display:block;margin-top:6px;padding:10px;border:1px solid #2d3f63;border-radius:8px;background:#0d1220;color:#e9eefb">
+        </label>
+        <label style="margin:0;color:#e9eefb;font-size:13px">Hasta
+            <input type="date" name="hasta" value="{{ date_to }}" style="display:block;margin-top:6px;padding:10px;border:1px solid #2d3f63;border-radius:8px;background:#0d1220;color:#e9eefb">
+        </label>
+        <button type="submit" class="mc-sd-action is-primary" style="cursor:pointer">Filtrar estadísticas</button>
+        {% if date_from or date_to %}<a class="mc-sd-action" href="{% url 'catalog:vendedor_dashboard' %}">Quitar filtro</a>{% endif %}
+    </form>
+
 
     <!-- =====================================
          SEIS TARJETAS DEL INDEX
@@ -494,6 +505,12 @@ Dashboard del vendedor | Marketplace Componentes
 
         </div>
 
+        <div class="mc-sd-stat is-purple">
+            <div class="mc-sd-stat-top"><div class="mc-sd-stat-icon">🧾</div></div>
+            <div class="mc-sd-stat-label">Ventas completadas</div>
+            <div class="mc-sd-stat-value">{{ completed_orders }}</div>
+        </div>
+
 
         <!-- REPUTACIÓN VERIFICADA -->
         <div class="mc-sd-stat is-amber">
@@ -503,7 +520,7 @@ Dashboard del vendedor | Marketplace Componentes
             <small>{{ seller_review_count }} valoración{% if seller_review_count != 1 %}es{% endif %} de compras completadas</small>
         </div>
 
-        <!-- INGRESOS SIMULADOS -->
+        <!-- INGRESOS DE VENTAS COMPLETADAS -->
 
         <div class="mc-sd-stat is-green">
 
@@ -513,18 +530,13 @@ Dashboard del vendedor | Marketplace Componentes
                 </div>
             </div>
 
-            <div class="mc-sd-stat-label">
-                Ingresos simulados
-            </div>
+            <div class="mc-sd-stat-label">Ingresos de ventas completadas</div>
 
             <div class="mc-sd-stat-value">
                 ${{ revenue|floatformat:2 }}
             </div>
 
-            <div class="mc-sd-revenue-note">
-                Pedidos no cancelados.
-                No representa cobros confirmados.
-            </div>
+            <div class="mc-sd-revenue-note">Solo órdenes con estado completado.</div>
 
         </div>
 
@@ -549,9 +561,7 @@ Dashboard del vendedor | Marketplace Componentes
                         📊 Unidades vendidas por producto
                     </div>
 
-                    <div class="mc-sd-panel-sub">
-                        Basado en órdenes registradas
-                    </div>
+                    <div class="mc-sd-panel-sub">Unidades en órdenes completadas{% if date_from or date_to %} dentro del rango seleccionado{% endif %}</div>
 
                 </div>
 

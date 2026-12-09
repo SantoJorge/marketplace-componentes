@@ -1,3 +1,5 @@
+import uuid
+
 from django.db import models
 from django.contrib.auth.models import User
 
@@ -194,6 +196,52 @@ class StockMovement(models.Model):
     quantity_change = models.IntegerField()
     reason = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class StockReturn(models.Model):
+    """Auditable physical return recorded while an order dispute is open."""
+
+    CONDITIONS = [
+        ("RESELLABLE", "Apto para reventa"),
+        ("DAMAGED", "Dañado; no reingresa al stock disponible"),
+    ]
+
+    order = models.ForeignKey(
+        PurchaseOrder, on_delete=models.PROTECT, related_name="stock_returns"
+    )
+    line = models.ForeignKey(
+        PurchaseLine, on_delete=models.PROTECT, related_name="stock_returns"
+    )
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name="recorded_stock_returns",
+    )
+    batch_key = models.UUIDField(default=uuid.uuid4)
+    quantity_received = models.PositiveIntegerField()
+    quantity_restocked = models.PositiveIntegerField(default=0)
+    condition = models.CharField(max_length=12, choices=CONDITIONS)
+    staff_note = models.CharField(max_length=2000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=("order", "batch_key", "line"),
+                name="unique_dispute_return_batch_line",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(quantity_received__gte=1),
+                name="stock_return_received_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(quantity_restocked__lte=models.F("quantity_received")),
+                name="stock_return_restocked_lte_received",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Devolución pedido #{self.order_id} · línea #{self.line_id} · {self.quantity_received}"
 
 
 

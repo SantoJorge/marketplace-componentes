@@ -69,5 +69,6 @@ urlpatterns = [
     path("reportes/", report_views.admin_reports, name="reportes"),
     path("reportes/<int:pk>/estado/", report_views.admin_report_action, name="reporte_estado"),
     path("disputas/<int:pk>/resolver/", report_views.admin_dispute_action, name="disputa_resolver"),
+    path("disputas/<int:pk>/devoluciones/", report_views.admin_dispute_return, name="disputa_devolucion"),
     path("auditoria/", admin_audit, name="auditoria"),
 ]
